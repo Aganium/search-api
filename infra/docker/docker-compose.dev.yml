@@ -209,6 +209,11 @@ services:
       REDIS_URL: redis://redis:6379
       OPENSEARCH_URL: http://opensearch:9200
       OPENSEARCH_INDEX: agenium_documents
+      ADMIN_TOKEN: ${ADMIN_TOKEN:-dev_admin_token}
+      # Phase 7: Bug server integration
+      BUG_SERVER_ENABLED: ${BUG_SERVER_ENABLED:-0}
+      BUG_SERVER_URL: ${BUG_SERVER_URL:-http://bug-server-mock:3000}
+      BUG_SERVER_TOKEN: ${BUG_SERVER_TOKEN:-test_token}
     ports:
       - "8080:8080"
     depends_on:
@@ -426,6 +431,12 @@ services:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-agenium_dev}
       POSTGRES_DB: ${POSTGRES_DB:-agenium_search}
       NATS_URL: nats://nats:4222
+      # Phase 7: Bug server integration
+      BUG_SERVER_ENABLED: ${BUG_SERVER_ENABLED:-0}
+      BUG_SERVER_URL: ${BUG_SERVER_URL:-http://bug-server-mock:3000}
+      BUG_SERVER_TOKEN: ${BUG_SERVER_TOKEN:-test_token}
+      BUG_POLL_INTERVAL_SEC: ${BUG_POLL_INTERVAL_SEC:-30}
+      BUG_SIGNAL_WINDOW: ${BUG_SIGNAL_WINDOW:-24h}
     ports:
       - "8086:8086"
     depends_on:
@@ -563,6 +574,27 @@ services:
       - agenium
     profiles:
       - test
+
+  # Phase 7: Bug Server Mock
+  bug-server-mock:
+    build:
+      context: ../..
+      dockerfile: infra/docker/Dockerfile.bug-server-mock
+    container_name: agenium-bug-server-mock
+    environment:
+      PORT: 3000
+      BUG_SERVER_TOKEN: ${BUG_SERVER_TOKEN:-test_token}
+    ports:
+      - "3100:3000"
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://127.0.0.1:3000/health"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+    networks:
+      - agenium
+    profiles:
+      - phase7
 
 # ============================================
 # VOLUMES

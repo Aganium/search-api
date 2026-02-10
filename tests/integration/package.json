@@ -9,7 +9,8 @@
     "test:phase4": "node phase4.test.js",
     "test:phase5": "node phase5.test.js",
     "test:phase6": "node phase6.test.js",
-    "test:all": "node pipeline.test.js && node phase4.test.js && node phase5.test.js && node phase6.test.js",
+    "test:phase7": "node phase7.test.js",
+    "test:all": "node pipeline.test.js && node phase4.test.js && node phase5.test.js && node phase6.test.js && node phase7.test.js",
     "bench": "node ../../scripts/bench-search.js"
   },
   "dependencies": {

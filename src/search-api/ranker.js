@@ -68,13 +68,20 @@ export function calculatePopularityScore(doc) {
 /**
  * Calculate quality score for agents
  * Components: trust, health, reliability, latency
+ * Phase 7: Also incorporates signals.ext from bug reports
  */
 export function calculateAgentQualityScore(doc, signals) {
   const sig = signals || doc.signals || {};
+  const signalsExt = doc.type_data?.signals_ext || {};
   
   // Trust gate: return 0 if untrusted
   if (sig.trust_score === 0 || doc.quarantined) {
     return { score: 0, excluded: true, reason: 'trust_gate' };
+  }
+  
+  // Key mismatch gate (Phase 7): auto-exclude if key_mismatch detected in bug reports
+  if (signalsExt.key_mismatch_rate > 0) {
+    return { score: 0, excluded: true, reason: 'key_mismatch' };
   }
   
   // Health score: healthy=1.0, degraded=0.5, unknown=0.3, unhealthy=0.1
@@ -93,9 +100,19 @@ export function calculateAgentQualityScore(doc, signals) {
   // Trust score (0-1)
   const trustScore = parseFloat(sig.trust_score) || 0.5;
   
+  // Phase 7: Extended signals penalties
+  // Timeout penalty (from bug reports)
+  const timeoutPenalty = signalsExt.timeout_rate_24h || 0;
+  // Protocol error penalty (from bug reports)
+  const protocolPenalty = signalsExt.protocol_error_rate_24h || 0;
+  
   // Combined quality score
-  // Weights: trust=0.35, health=0.30, reliability=0.25, latency=0.10
-  const score = trustScore * 0.35 + healthScore * 0.30 + reliabilityScore * 0.25 + latencyScore * 0.10;
+  // Base weights: trust=0.35, health=0.30, reliability=0.25, latency=0.10
+  let score = trustScore * 0.35 + healthScore * 0.30 + reliabilityScore * 0.25 + latencyScore * 0.10;
+  
+  // Apply Phase 7 penalties (reduce score based on bug report signals)
+  // Max penalty of 20% for timeouts, 15% for protocol errors
+  score = score * (1 - timeoutPenalty * 0.2) * (1 - protocolPenalty * 0.15);
   
   return {
     score: Math.max(0, Math.min(1, score)),
@@ -105,6 +122,10 @@ export function calculateAgentQualityScore(doc, signals) {
       health: healthScore,
       reliability: reliabilityScore,
       latency: latencyScore,
+      // Phase 7 additions
+      timeout_penalty: timeoutPenalty,
+      protocol_penalty: protocolPenalty,
+      signals_ext: signalsExt.error_total > 0 ? signalsExt : undefined,
     },
   };
 }
@@ -112,8 +133,10 @@ export function calculateAgentQualityScore(doc, signals) {
 /**
  * Calculate quality score for non-agents
  * Based on completeness + freshness + source credibility
+ * Phase 7: Also penalizes by payment_error_rate for marketplace docs
  */
 export function calculateNonAgentQualityScore(doc) {
+  const signalsExt = doc.type_data?.signals_ext || {};
   let score = 0.3; // baseline
   
   // Completeness: has description (+0.2), has tags (+0.15), has urls (+0.1)
@@ -133,12 +156,20 @@ export function calculateNonAgentQualityScore(doc) {
     score += 0.05;
   }
   
+  // Phase 7: Payment error penalty for marketplace-related docs
+  const paymentPenalty = signalsExt.payment_error_rate_24h || 0;
+  if (paymentPenalty > 0) {
+    // Max 25% penalty for payment errors
+    score = score * (1 - paymentPenalty * 0.25);
+  }
+  
   return {
     score: Math.max(0, Math.min(1, score)),
     excluded: false,
     breakdown: {
       completeness: (doc.description?.length > 20 ? 0.2 : 0) + (doc.tags?.length > 0 ? 0.15 : 0),
       source: trustedSources.includes(doc.source) ? 0.1 : 0,
+      payment_penalty: paymentPenalty > 0 ? paymentPenalty : undefined,
     },
   };
 }

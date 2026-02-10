@@ -1,0 +1,22 @@
+# Bug Server Mock - Phase 7
+FROM node:20-alpine
+
+WORKDIR /app
+
+# Copy package files
+COPY src/bug-server-mock/package.json ./
+
+# Install dependencies
+RUN npm install --production
+
+# Copy source
+COPY src/bug-server-mock/index.js ./
+
+# Add wget for healthcheck
+RUN apk add --no-cache wget
+
+# Expose port
+EXPOSE 3000
+
+# Start service
+CMD ["node", "index.js"]

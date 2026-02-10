@@ -1,5 +1,5 @@
 /**
- * Search API Service - Phase 6
+ * Search API Service - Phase 7
  * 
  * Production-quality search with:
  * - Deterministic ranking with configurable weights
@@ -9,6 +9,8 @@
  * - Spam/abuse controls with quarantine enforcement
  * - Trust gating
  * - Debug mode with score breakdowns
+ * - Bug server correlation APIs (Phase 7)
+ * - Extended signals (signals.ext) from bug reports
  */
 
 import express from 'express';
@@ -47,6 +49,13 @@ const config = {
   
   // Admin token for protected endpoints
   adminToken: process.env.ADMIN_TOKEN || 'dev_admin_token',
+  
+  // Bug Server (Phase 7)
+  bugServer: {
+    enabled: process.env.BUG_SERVER_ENABLED === '1' || process.env.BUG_SERVER_ENABLED === 'true',
+    url: process.env.BUG_SERVER_URL || 'http://unified-bug-server:3000',
+    token: process.env.BUG_SERVER_TOKEN || '',
+  },
 };
 
 // ============================================
@@ -110,6 +119,21 @@ const trustGatedTotal = new Counter({
 const activeQuarantinesGauge = new Gauge({
   name: 'active_quarantines',
   help: 'Number of active quarantines',
+  registers: [registry],
+});
+
+// Phase 7 correlation metrics
+const correlationsRequestsTotal = new Counter({
+  name: 'correlations_requests_total',
+  help: 'Total correlation API requests',
+  labelNames: ['endpoint'],
+  registers: [registry],
+});
+
+const correlationsErrorsTotal = new Counter({
+  name: 'correlations_errors_total',
+  help: 'Total correlation API errors',
+  labelNames: ['error_type'],
   registers: [registry],
 });
 
@@ -805,6 +829,150 @@ app.get('/admin/audit', async (req, res) => {
       limit: parseInt(limit) || 50,
     });
     res.json({ entries });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// ============================================
+// Correlation APIs (Phase 7) - Admin Only
+// ============================================
+
+// Helper to proxy to bug server
+async function proxyBugServer(path) {
+  if (!config.bugServer.enabled) {
+    return { error: 'Bug server not enabled', status: 503 };
+  }
+  
+  try {
+    const response = await fetch(`${config.bugServer.url}${path}`, {
+      headers: {
+        'Authorization': `Bearer ${config.bugServer.token}`,
+        'Content-Type': 'application/json',
+      },
+    });
+    
+    if (!response.ok) {
+      return { error: `Bug server error: ${response.status}`, status: response.status };
+    }
+    
+    return { data: await response.json(), status: 200 };
+  } catch (err) {
+    console.error('[search-api] Bug server proxy error:', err.message);
+    return { error: err.message, status: 502 };
+  }
+}
+
+// GET /correlations/trace/:trace_id - Get correlated reports by trace ID
+app.get('/correlations/trace/:trace_id', async (req, res) => {
+  if (!isAdmin(req)) {
+    return res.status(401).json({ error: 'Unauthorized' });
+  }
+  
+  correlationsRequestsTotal.inc({ endpoint: 'trace' });
+  
+  try {
+    const { trace_id } = req.params;
+    const result = await proxyBugServer(`/api/correlations/${trace_id}`);
+    
+    if (result.error) {
+      correlationsErrorsTotal.inc({ error_type: 'proxy_error' });
+      return res.status(result.status).json({ error: result.error });
+    }
+    
+    res.json(result.data);
+  } catch (err) {
+    correlationsErrorsTotal.inc({ error_type: err.name || 'unknown' });
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// GET /agents/:agent_uri/issues - Get issues for a specific agent
+app.get('/agents/:agent_uri/issues', async (req, res) => {
+  if (!isAdmin(req)) {
+    return res.status(401).json({ error: 'Unauthorized' });
+  }
+  
+  correlationsRequestsTotal.inc({ endpoint: 'agent_issues' });
+  
+  try {
+    const agentUri = decodeURIComponent(req.params.agent_uri);
+    const window = req.query.window || '24h';
+    
+    // Query bug server for agent-specific reports
+    const result = await proxyBugServer(`/api/reports/by-agent/${encodeURIComponent(agentUri)}?window=${window}`);
+    
+    if (result.error) {
+      correlationsErrorsTotal.inc({ error_type: 'proxy_error' });
+      return res.status(result.status).json({ error: result.error });
+    }
+    
+    // Also get local signals data
+    const signalsResult = await pool.query(
+      `SELECT * FROM signals WHERE agent_uri = $1 ORDER BY collected_at DESC LIMIT 10`,
+      [agentUri]
+    );
+    
+    // Get document with signals_ext
+    const docResult = await pool.query(
+      `SELECT id, name, type_data FROM documents 
+       WHERE type = 'agent' AND (
+         type_data->>'agent_uri' = $1 OR 
+         type_data->>'uri' = $1
+       )`,
+      [agentUri]
+    );
+    
+    const doc = docResult.rows[0];
+    const signalsExt = doc?.type_data?.signals_ext;
+    
+    res.json({
+      agent_uri: agentUri,
+      bug_reports: result.data,
+      local_signals: signalsResult.rows,
+      signals_ext: signalsExt,
+      document_id: doc?.id,
+    });
+  } catch (err) {
+    correlationsErrorsTotal.inc({ error_type: err.name || 'unknown' });
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// GET /agents/:agent_uri/signals - Get extended signals for an agent
+app.get('/agents/:agent_uri/signals', async (req, res) => {
+  try {
+    const agentUri = decodeURIComponent(req.params.agent_uri);
+    
+    // Get document with signals_ext
+    const docResult = await pool.query(
+      `SELECT id, name, health, trust_score, latency_p95, error_rate_24h, type_data 
+       FROM documents 
+       WHERE type = 'agent' AND (
+         type_data->>'agent_uri' = $1 OR 
+         type_data->>'uri' = $1
+       )`,
+      [agentUri]
+    );
+    
+    if (docResult.rows.length === 0) {
+      return res.status(404).json({ error: 'Agent not found' });
+    }
+    
+    const doc = docResult.rows[0];
+    const signalsExt = doc.type_data?.signals_ext;
+    
+    res.json({
+      agent_uri: agentUri,
+      document_id: doc.id,
+      signals: {
+        health: doc.health,
+        trust_score: doc.trust_score,
+        latency_p95: doc.latency_p95,
+        error_rate_24h: doc.error_rate_24h,
+      },
+      signals_ext: signalsExt,
+    });
   } catch (err) {
     res.status(500).json({ error: err.message });
   }

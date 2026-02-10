@@ -1,0 +1,70 @@
+# Gitleaks Configuration
+# https://github.com/gitleaks/gitleaks
+
+title = "agenium-search gitleaks config"
+
+[extend]
+# Use default rules as base
+useDefault = true
+
+# Allow patterns (false positives)
+[allowlist]
+description = "Allowlist for agenium-search"
+
+# Allow example/placeholder values
+regexes = [
+    '''CHANGE_ME_''',
+    '''agenium_dev''',
+    '''placeholder''',
+    '''example\.com''',
+    '''localhost''',
+    '''127\.0\.0\.1''',
+]
+
+# Allow specific paths
+paths = [
+    '''\.env\.example''',
+    '''\.gitleaks\.toml''',
+    '''docs/.*\.md''',
+    '''README\.md''',
+    '''tests/.*''',
+]
+
+# Custom rules for this project
+[[rules]]
+id = "agenium-bug-server-token"
+description = "Bug Server Token"
+regex = '''BUG_SERVER_TOKEN\s*[:=]\s*['\"]?([a-zA-Z0-9_\-]{32,})['\"]?'''
+entropy = 3.5
+secretGroup = 1
+keywords = ["bug_server_token"]
+
+[[rules]]
+id = "agenium-admin-token"
+description = "Admin Token"
+regex = '''ADMIN_TOKEN\s*[:=]\s*['\"]?([a-fA-F0-9]{64})['\"]?'''
+entropy = 3.5
+secretGroup = 1
+keywords = ["admin_token"]
+
+[[rules]]
+id = "agenium-jwt-private-key"
+description = "JWT Private Key"
+regex = '''-----BEGIN (RSA |EC )?PRIVATE KEY-----'''
+keywords = ["private key", "jwt"]
+
+[[rules]]
+id = "agenium-postgres-password"
+description = "Postgres Password in connection string"
+regex = '''postgres://[^:]+:([^@]{8,})@'''
+entropy = 3.0
+secretGroup = 1
+
+# Stopwords to ignore
+stopwords = [
+  "CHANGE_ME",
+  "placeholder", 
+  "example",
+  "test",
+  "agenium_dev"
+]

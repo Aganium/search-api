@@ -8,22 +8,42 @@ metadata:
   annotations:
     # NGINX Ingress Controller
     kubernetes.io/ingress.class: nginx
-    nginx.ingress.kubernetes.io/proxy-body-size: "10m"
+    
+    # === TLS/HTTPS ===
+    nginx.ingress.kubernetes.io/ssl-redirect: "true"
+    nginx.ingress.kubernetes.io/force-ssl-redirect: "true"
+    
+    # === Security Headers ===
+    nginx.ingress.kubernetes.io/configuration-snippet: |
+      add_header Strict-Transport-Security "max-age=31536000; includeSubDomains; preload" always;
+      add_header X-Content-Type-Options "nosniff" always;
+      add_header X-Frame-Options "DENY" always;
+      add_header X-XSS-Protection "1; mode=block" always;
+      add_header Referrer-Policy "strict-origin-when-cross-origin" always;
+      add_header Content-Security-Policy "default-src 'self'; script-src 'none'; object-src 'none'" always;
+    
+    # === Body Limits ===
+    nginx.ingress.kubernetes.io/proxy-body-size: "1m"
     nginx.ingress.kubernetes.io/proxy-read-timeout: "60"
     nginx.ingress.kubernetes.io/proxy-send-timeout: "60"
     
-    # Rate limiting
+    # === Rate Limiting ===
     nginx.ingress.kubernetes.io/limit-rps: "100"
     nginx.ingress.kubernetes.io/limit-connections: "50"
+    nginx.ingress.kubernetes.io/limit-rpm: "3000"
     
-    # TLS via cert-manager (uncomment in production)
-    # cert-manager.io/cluster-issuer: "letsencrypt-prod"
-    
-    # CORS (if needed)
+    # === CORS (Default Deny) ===
+    nginx.ingress.kubernetes.io/enable-cors: "false"
+    # To enable for specific origins:
     # nginx.ingress.kubernetes.io/enable-cors: "true"
-    # nginx.ingress.kubernetes.io/cors-allow-origin: "*"
+    # nginx.ingress.kubernetes.io/cors-allow-origin: "https://app.agenium.example.com"
+    # nginx.ingress.kubernetes.io/cors-allow-methods: "GET, POST, OPTIONS"
+    # nginx.ingress.kubernetes.io/cors-allow-headers: "Authorization, Content-Type"
+    
+    # === TLS via cert-manager (production) ===
+    # cert-manager.io/cluster-issuer: "letsencrypt-prod"
 spec:
-  # TLS configuration (uncomment in production)
+  # TLS configuration (enable in production overlay)
   # tls:
   #   - hosts:
   #       - search.agenium.example.com
@@ -82,7 +102,7 @@ spec:
                 name: search-api
                 port:
                   number: 8080
-          # Health endpoints
+          # Health endpoints (public for load balancer)
           - path: /health
             pathType: Exact
             backend:
@@ -98,7 +118,7 @@ spec:
                 port:
                   number: 8080
 ---
-# Separate Ingress for admin endpoints (with additional auth)
+# Admin Ingress - Restricted access
 apiVersion: networking.k8s.io/v1
 kind: Ingress
 metadata:
@@ -108,16 +128,30 @@ metadata:
     app.kubernetes.io/part-of: agenium-search
   annotations:
     kubernetes.io/ingress.class: nginx
-    # Basic auth or other auth for admin endpoints
-    # nginx.ingress.kubernetes.io/auth-type: basic
-    # nginx.ingress.kubernetes.io/auth-secret: admin-basic-auth
-    # nginx.ingress.kubernetes.io/auth-realm: "Admin Area"
     
-    # IP whitelist for admin (recommended)
-    # nginx.ingress.kubernetes.io/whitelist-source-range: "10.0.0.0/8,192.168.0.0/16"
+    # === TLS/HTTPS (required for admin) ===
+    nginx.ingress.kubernetes.io/ssl-redirect: "true"
+    nginx.ingress.kubernetes.io/force-ssl-redirect: "true"
     
-    # Rate limiting (stricter for admin)
+    # === Security Headers ===
+    nginx.ingress.kubernetes.io/configuration-snippet: |
+      add_header Strict-Transport-Security "max-age=31536000; includeSubDomains; preload" always;
+      add_header X-Content-Type-Options "nosniff" always;
+      add_header X-Frame-Options "DENY" always;
+      add_header X-XSS-Protection "1; mode=block" always;
+    
+    # === Strict Rate Limiting for Admin ===
     nginx.ingress.kubernetes.io/limit-rps: "10"
+    nginx.ingress.kubernetes.io/limit-connections: "10"
+    
+    # === Body Limit (smaller for admin) ===
+    nginx.ingress.kubernetes.io/proxy-body-size: "100k"
+    
+    # === IP Whitelist (REQUIRED for production) ===
+    # nginx.ingress.kubernetes.io/whitelist-source-range: "10.0.0.0/8,192.168.0.0/16,<office-ip>/32"
+    
+    # === CORS Disabled for Admin ===
+    nginx.ingress.kubernetes.io/enable-cors: "false"
 spec:
   rules:
     - host: search.agenium.example.com
@@ -137,11 +171,19 @@ spec:
                 name: search-api
                 port:
                   number: 8080
-          # Metrics should not be exposed publicly in production
-          # - path: /metrics
-          #   pathType: Exact
-          #   backend:
-          #     service:
-          #       name: search-api
-          #       port:
-          #         number: 8080
+          # Debug endpoints - admin only in production
+          - path: /debug
+            pathType: Prefix
+            backend:
+              service:
+                name: search-api
+                port:
+                  number: 8080
+          # Audit log endpoint
+          - path: /audit
+            pathType: Prefix
+            backend:
+              service:
+                name: search-api
+                port:
+                  number: 8080

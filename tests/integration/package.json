@@ -4,7 +4,10 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "test": "node pipeline.test.js"
+    "test": "node pipeline.test.js",
+    "test:phase3": "node pipeline.test.js",
+    "test:phase4": "node phase4.test.js",
+    "test:all": "node pipeline.test.js && node phase4.test.js"
   },
   "dependencies": {
     "nats": "^2.19.0",

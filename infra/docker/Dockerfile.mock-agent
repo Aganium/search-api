@@ -1,0 +1,18 @@
+# Mock Agent Server for Testing
+FROM node:20-alpine
+
+RUN apk add --no-cache wget
+
+WORKDIR /app
+
+COPY tests/mock-agent/package.json ./
+RUN npm install --production
+
+COPY tests/mock-agent/server.js ./
+
+ENV NODE_ENV=production
+
+HEALTHCHECK --interval=5s --timeout=3s --retries=5 \
+  CMD wget -q --spider http://127.0.0.1:${PORT:-9999}/health || exit 1
+
+CMD ["node", "server.js"]

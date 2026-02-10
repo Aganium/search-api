@@ -297,22 +297,39 @@ services:
   agent-prober:
     build:
       context: ../..
-      dockerfile: infra/docker/Dockerfile.stub
+      dockerfile: infra/docker/Dockerfile.service
+      args:
+        SERVICE_DIR: agent-prober
+        PORT: 8083
     container_name: agenium-agent-prober
     environment:
       SERVICE_NAME: agent-prober
       SERVICE_VERSION: ${SERVICE_VERSION:-0.1.0}
       PORT: 8083
+      POSTGRES_HOST: postgres
+      POSTGRES_USER: ${POSTGRES_USER:-agenium}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-agenium_dev}
+      POSTGRES_DB: ${POSTGRES_DB:-agenium_search}
+      NATS_URL: nats://nats:4222
+      MAX_CONCURRENT_PROBES: 20
+      HANDSHAKE_TIMEOUT_MS: 10000
+      REQUEST_TIMEOUT_MS: 30000
+      DEV_MODE: "true"
     ports:
       - "8083:8083"
     depends_on:
       nats:
         condition: service_healthy
+      postgres:
+        condition: service_healthy
+      migrations:
+        condition: service_completed_successfully
     healthcheck:
       test: ["CMD", "wget", "-q", "--spider", "http://127.0.0.1:8083/health"]
       interval: 10s
       timeout: 3s
       retries: 5
+      start_period: 30s
     networks:
       - agenium
 
@@ -395,12 +412,20 @@ services:
   signals-collector:
     build:
       context: ../..
-      dockerfile: infra/docker/Dockerfile.stub
+      dockerfile: infra/docker/Dockerfile.service
+      args:
+        SERVICE_DIR: signals-collector
+        PORT: 8086
     container_name: agenium-signals-collector
     environment:
       SERVICE_NAME: signals-collector
       SERVICE_VERSION: ${SERVICE_VERSION:-0.1.0}
       PORT: 8086
+      POSTGRES_HOST: postgres
+      POSTGRES_USER: ${POSTGRES_USER:-agenium}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-agenium_dev}
+      POSTGRES_DB: ${POSTGRES_DB:-agenium_search}
+      NATS_URL: nats://nats:4222
     ports:
       - "8086:8086"
     depends_on:
@@ -408,11 +433,14 @@ services:
         condition: service_healthy
       postgres:
         condition: service_healthy
+      migrations:
+        condition: service_completed_successfully
     healthcheck:
       test: ["CMD", "wget", "-q", "--spider", "http://127.0.0.1:8086/health"]
       interval: 10s
       timeout: 3s
       retries: 5
+      start_period: 30s
     networks:
       - agenium
 
@@ -463,6 +491,53 @@ services:
       retries: 5
     networks:
       - agenium
+
+  # ============================================
+  # TEST SERVICES
+  # ============================================
+
+  mock-agent:
+    build:
+      context: ../..
+      dockerfile: infra/docker/Dockerfile.mock-agent
+    container_name: agenium-mock-agent
+    environment:
+      PORT: 9999
+      AGENT_NAME: mock-test-agent
+      PUBLIC_KEY: ed25519:mock-agent-public-key-12345
+    ports:
+      - "9999:9999"
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://127.0.0.1:9999/health"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+    networks:
+      - agenium
+    profiles:
+      - test
+
+  mock-agent-bad-key:
+    build:
+      context: ../..
+      dockerfile: infra/docker/Dockerfile.mock-agent
+    container_name: agenium-mock-agent-bad-key
+    environment:
+      PORT: 9998
+      AGENT_NAME: mock-bad-key-agent
+      PUBLIC_KEY: ed25519:expected-key-12345
+      SIMULATE_KEY_MISMATCH: "true"
+    ports:
+      - "9998:9998"
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://127.0.0.1:9998/health"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+    networks:
+      - agenium
+    profiles:
+      - test
 
 # ============================================
 # VOLUMES

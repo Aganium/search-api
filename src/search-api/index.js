@@ -87,8 +87,12 @@ async function searchDocuments(query, options = {}) {
   const {
     type = null,
     tags = [],
+    capability = null,
+    health = null,
+    minTrust = null,
     limit = 20,
     cursor = null,
+    sortBy = 'relevance', // relevance | trust | latency | updated
   } = options;
   
   const startTime = Date.now();
@@ -96,13 +100,14 @@ async function searchDocuments(query, options = {}) {
   // Build OpenSearch query
   const must = [];
   const filter = [];
+  const mustNot = [];
   
   // Full-text search on name and description
   if (query && query.trim()) {
     must.push({
       multi_match: {
         query: query.trim(),
-        fields: ['name^3', 'description', 'tags^2'],
+        fields: ['name^3', 'description', 'tags^2', 'agent.capabilities^2'],
         type: 'best_fields',
         fuzziness: 'AUTO',
       },
@@ -121,18 +126,76 @@ async function searchDocuments(query, options = {}) {
     filter.push({ terms: { tags: tags } });
   }
   
+  // Capability filter (Phase 4)
+  if (capability) {
+    filter.push({
+      bool: {
+        should: [
+          { term: { tags: capability } },
+          { term: { 'agent.capabilities': capability } },
+        ],
+        minimum_should_match: 1,
+      },
+    });
+  }
+  
+  // Health filter (Phase 4)
+  if (health) {
+    filter.push({ term: { 'signals.health': health } });
+  }
+  
+  // Minimum trust filter (Phase 4)
+  if (minTrust !== null) {
+    filter.push({ range: { 'signals.trust_score': { gte: minTrust } } });
+  }
+  
+  // Exclude quarantined (trust_score = 0)
+  // This is a soft exclusion; use minTrust=0.1 for hard exclusion
+  
+  // Build sort
+  let sort;
+  switch (sortBy) {
+    case 'trust':
+      sort = [
+        { 'signals.trust_score': { order: 'desc', missing: '_last' } },
+        { 'signals.health': { order: 'asc', missing: '_last' } }, // healthy < degraded < unhealthy
+        { _score: { order: 'desc' } },
+      ];
+      break;
+    case 'latency':
+      sort = [
+        { 'signals.latency_p95': { order: 'asc', missing: '_last' } },
+        { 'signals.trust_score': { order: 'desc', missing: '_last' } },
+        { _score: { order: 'desc' } },
+      ];
+      break;
+    case 'updated':
+      sort = [
+        { updated_at: { order: 'desc' } },
+        { _score: { order: 'desc' } },
+      ];
+      break;
+    case 'relevance':
+    default:
+      // Custom ranking: trust_score * 0.3 + (health == healthy ? 0.3 : 0) + text_score * 0.4
+      sort = [
+        { 'signals.trust_score': { order: 'desc', missing: '_last' } },
+        { _score: { order: 'desc' } },
+        { updated_at: { order: 'desc' } },
+      ];
+      break;
+  }
+  
   // Build search request
   const searchBody = {
     query: {
       bool: {
         must,
         filter,
+        must_not: mustNot,
       },
     },
-    sort: [
-      { updated_at: { order: 'desc' } },
-      { _score: { order: 'desc' } },
-    ],
+    sort,
     size: limit,
   };
   
@@ -280,13 +343,17 @@ app.get('/metrics', async (req, res) => {
 // Search endpoint
 app.get('/search', async (req, res) => {
   try {
-    const { q, type, tags, limit, cursor } = req.query;
+    const { q, type, tags, capability, health, min_trust, limit, cursor, sort } = req.query;
     
     const results = await searchDocuments(q, {
       type: type || null,
       tags: tags ? tags.split(',') : [],
+      capability: capability || null,
+      health: health || null,
+      minTrust: min_trust ? parseFloat(min_trust) : null,
       limit: Math.min(parseInt(limit) || 20, 100),
       cursor: cursor || null,
+      sortBy: sort || 'relevance',
     });
     
     searchRequestsTotal.inc({ status: 'success' });

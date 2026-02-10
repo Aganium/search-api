@@ -256,11 +256,75 @@ async function processDocNormalized(msg) {
   }
 }
 
+// ============================================
+// Index Request Processing (for reindex)
+// ============================================
+
+async function processIndexRequested(msg) {
+  const traceId = uuidv7().replace(/-/g, '').substring(0, 32);
+  
+  try {
+    const event = jc.decode(msg.data);
+    const { doc_id } = event.payload;
+    
+    console.log(`[indexer] Processing index request for ${doc_id}`);
+    
+    // Fetch full document from Postgres
+    const result = await pool.query('SELECT * FROM documents WHERE id = $1', [doc_id]);
+    
+    if (result.rows.length === 0) {
+      console.log(`[indexer] Document ${doc_id} not found, skipping`);
+      msg.ack();
+      return;
+    }
+    
+    const row = result.rows[0];
+    const doc = {
+      id: row.id,
+      type: row.type,
+      name: row.name,
+      description: row.description,
+      tags: row.tags,
+      source: row.source,
+      urls: row.urls,
+      created_at: row.created_at,
+      updated_at: row.updated_at,
+      signals: {
+        health: row.health,
+        latency_p95: row.latency_p95,
+        error_rate_24h: row.error_rate_24h,
+        trust_score: parseFloat(row.trust_score) || 0.5,
+        popularity_score: parseFloat(row.popularity_score) || 0,
+      },
+      type_data: row.type_data,
+    };
+    
+    // Index to OpenSearch
+    await indexDocument(doc);
+    
+    // Update indexed_at
+    await updateIndexedAt(doc_id);
+    
+    // Publish success
+    await publishDocIndexed(doc_id, doc.type, event.trace_id || traceId);
+    
+    docsIndexedTotal.inc({ type: doc.type });
+    
+    msg.ack();
+    
+  } catch (err) {
+    console.error('[indexer] Error processing index request:', err);
+    msg.nak(5000);
+  }
+}
+
 async function startSubscription() {
   try {
     const jsm = await nc.jetstreamManager();
     
-    // Create durable consumer for doc.normalized
+    // =====================================
+    // Consumer 1: doc.normalized
+    // =====================================
     const consumerName = 'indexer-doc-normalized';
     try {
       await jsm.consumers.info('PROCESSING', consumerName);
@@ -270,20 +334,47 @@ async function startSubscription() {
         filter_subject: 'doc.normalized',
         ack_policy: 'explicit',
         max_deliver: 10,
-        ack_wait: 60 * 1000000000, // 60 seconds
+        ack_wait: 60 * 1000000000,
       });
       console.log(`[indexer] Created consumer ${consumerName}`);
     }
     
-    // Subscribe to consumer
-    const consumer = await js.consumers.get('PROCESSING', consumerName);
-    const messages = await consumer.consume();
+    const consumer1 = await js.consumers.get('PROCESSING', consumerName);
+    const messages1 = await consumer1.consume();
     
     console.log('[indexer] Subscribed to doc.normalized');
     
     (async () => {
-      for await (const msg of messages) {
+      for await (const msg of messages1) {
         await processDocNormalized(msg);
+      }
+    })();
+    
+    // =====================================
+    // Consumer 2: doc.index.requested
+    // =====================================
+    const indexReqConsumerName = 'indexer-index-requested';
+    try {
+      await jsm.consumers.info('PROCESSING', indexReqConsumerName);
+    } catch (err) {
+      await jsm.consumers.add('PROCESSING', {
+        durable_name: indexReqConsumerName,
+        filter_subject: 'doc.index.requested',
+        ack_policy: 'explicit',
+        max_deliver: 10,
+        ack_wait: 60 * 1000000000,
+      });
+      console.log(`[indexer] Created consumer ${indexReqConsumerName}`);
+    }
+    
+    const consumer2 = await js.consumers.get('PROCESSING', indexReqConsumerName);
+    const messages2 = await consumer2.consume();
+    
+    console.log('[indexer] Subscribed to doc.index.requested');
+    
+    (async () => {
+      for await (const msg of messages2) {
+        await processIndexRequested(msg);
       }
     })();
     

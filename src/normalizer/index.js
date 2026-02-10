@@ -239,11 +239,190 @@ async function processAgentDiscovered(msg) {
   }
 }
 
+// ============================================
+// Probe/Signals Event Processing
+// ============================================
+
+async function processProbeCompleted(msg) {
+  const traceId = uuidv7().replace(/-/g, '').substring(0, 32);
+  
+  try {
+    const event = jc.decode(msg.data);
+    const probe = event.payload;
+    const { agent_uri, agent_card, key_verified, health, latency_ms } = probe;
+    
+    console.log(`[normalizer] Processing probe completed for ${agent_uri}`);
+    
+    // Find existing document
+    const result = await pool.query(
+      `SELECT id, type_data FROM documents WHERE type_data->>'agent_uri' = $1`,
+      [agent_uri]
+    );
+    
+    if (result.rows.length === 0) {
+      console.log(`[normalizer] No document found for ${agent_uri}, skipping update`);
+      msg.ack();
+      return;
+    }
+    
+    const doc = result.rows[0];
+    const existingTypeData = doc.type_data || {};
+    
+    // Merge agent_card data if available
+    let updatedTypeData = { ...existingTypeData };
+    let updatedTags = existingTypeData.capabilities || [];
+    
+    if (agent_card) {
+      updatedTypeData = {
+        ...existingTypeData,
+        capabilities: agent_card.capabilities || existingTypeData.capabilities || [],
+        methods: agent_card.methods || existingTypeData.methods || [],
+        protocol_versions: agent_card.protocol_versions || existingTypeData.protocol_versions || ['1.0'],
+        name: agent_card.name || existingTypeData.name,
+        version: agent_card.version || existingTypeData.version,
+      };
+      
+      // Merge tags from capabilities
+      if (agent_card.capabilities) {
+        updatedTags = [...new Set([...updatedTags, ...agent_card.capabilities])];
+      }
+      if (agent_card.tags) {
+        updatedTags = [...new Set([...updatedTags, ...agent_card.tags])];
+      }
+    }
+    
+    // Update document
+    const updateQuery = `
+      UPDATE documents SET
+        type_data = $2,
+        tags = $3,
+        health = $4,
+        trust_score = $5,
+        latency_p95 = $6,
+        updated_at = NOW()
+      WHERE id = $1
+      RETURNING *
+    `;
+    
+    const healthStatus = health || (probe.success ? 'healthy' : 'unhealthy');
+    const trustScore = key_verified === false ? 0.0 : 1.0;
+    
+    await pool.query(updateQuery, [
+      doc.id,
+      JSON.stringify(updatedTypeData),
+      updatedTags,
+      healthStatus,
+      trustScore,
+      latency_ms || null,
+    ]);
+    
+    // Build updated document for reindex
+    const updatedDoc = {
+      id: doc.id,
+      type: 'agent',
+      name: updatedTypeData.name || agent_uri.replace('agent://', ''),
+      description: agent_card?.description || `Agent ${agent_uri.replace('agent://', '')} available via A2A protocol`,
+      tags: updatedTags,
+      source: 'dns-crawler',
+      urls: existingTypeData.endpoint ? [existingTypeData.endpoint] : [],
+      updated_at: new Date().toISOString(),
+      signals: {
+        health: healthStatus,
+        latency_p95: latency_ms || null,
+        trust_score: trustScore,
+        error_rate_24h: null,
+        popularity_score: 0,
+      },
+      type_data: updatedTypeData,
+    };
+    
+    // Publish for reindex
+    await publishDocNormalized(updatedDoc, 'upsert', event.trace_id || traceId);
+    
+    docsNormalizedTotal.inc({ type: 'agent' });
+    
+    msg.ack();
+    
+  } catch (err) {
+    console.error('[normalizer] Error processing probe completed:', err);
+    docsNormalizeErrorsTotal.inc({ error_type: err.name || 'unknown' });
+    msg.nak(5000);
+  }
+}
+
+async function processSignalsUpdated(msg) {
+  const traceId = uuidv7().replace(/-/g, '').substring(0, 32);
+  
+  try {
+    const event = jc.decode(msg.data);
+    const { doc_id, agent_uri, signals } = event.payload;
+    
+    console.log(`[normalizer] Processing signals updated for ${agent_uri || doc_id}`);
+    
+    // Find document
+    let docId = doc_id;
+    if (!docId && agent_uri) {
+      const result = await pool.query(
+        `SELECT id FROM documents WHERE type_data->>'agent_uri' = $1`,
+        [agent_uri]
+      );
+      if (result.rows.length > 0) {
+        docId = result.rows[0].id;
+      }
+    }
+    
+    if (!docId) {
+      console.log(`[normalizer] No document found for signals update, skipping`);
+      msg.ack();
+      return;
+    }
+    
+    // Update signals in document
+    await pool.query(`
+      UPDATE documents SET
+        health = $2,
+        latency_p95 = $3,
+        error_rate_24h = $4,
+        trust_score = $5,
+        popularity_score = $6,
+        updated_at = NOW()
+      WHERE id = $1
+    `, [
+      docId,
+      signals.health,
+      signals.latency_p95,
+      signals.error_rate_24h,
+      signals.trust_score,
+      signals.popularity_score || 0,
+    ]);
+    
+    // Trigger reindex
+    const indexRequestEvent = {
+      event_id: uuidv7(),
+      timestamp: new Date().toISOString(),
+      source_service: config.serviceName,
+      trace_id: event.trace_id || traceId,
+      version: '1.0.0',
+      payload: { doc_id: docId },
+    };
+    
+    await js.publish('doc.index.requested', jc.encode(indexRequestEvent));
+    
+    msg.ack();
+    
+  } catch (err) {
+    console.error('[normalizer] Error processing signals updated:', err);
+    msg.nak(5000);
+  }
+}
+
 async function startSubscription() {
   try {
     const jsm = await nc.jetstreamManager();
     
-    // Create durable consumer for dns.agent.discovered
+    // =====================================
+    // Consumer 1: dns.agent.discovered
+    // =====================================
     const consumerName = 'normalizer-dns-agent';
     try {
       await jsm.consumers.info('DISCOVERY', consumerName);
@@ -253,26 +432,104 @@ async function startSubscription() {
         filter_subject: 'dns.agent.discovered',
         ack_policy: 'explicit',
         max_deliver: 5,
-        ack_wait: 30 * 1000000000, // 30 seconds in nanoseconds
+        ack_wait: 30 * 1000000000,
       });
       console.log(`[normalizer] Created consumer ${consumerName}`);
     }
     
-    // Subscribe to consumer
-    const consumer = await js.consumers.get('DISCOVERY', consumerName);
-    const messages = await consumer.consume();
+    const consumer1 = await js.consumers.get('DISCOVERY', consumerName);
+    const messages1 = await consumer1.consume();
     
     console.log('[normalizer] Subscribed to dns.agent.discovered');
     
     (async () => {
-      for await (const msg of messages) {
+      for await (const msg of messages1) {
         await processAgentDiscovered(msg);
+      }
+    })();
+    
+    // =====================================
+    // Consumer 2: agent.probe.completed
+    // =====================================
+    try {
+      await jsm.streams.info('PROBING');
+    } catch (err) {
+      await jsm.streams.add({
+        name: 'PROBING',
+        subjects: ['agent.probe.requested', 'agent.probe.completed', 'mcp.probe.requested', 'mcp.probe.completed'],
+        retention: 'limits',
+        max_age: 24 * 60 * 60 * 1000000000,
+        storage: 'file',
+      });
+    }
+    
+    const probeConsumerName = 'normalizer-probe-completed';
+    try {
+      await jsm.consumers.info('PROBING', probeConsumerName);
+    } catch (err) {
+      await jsm.consumers.add('PROBING', {
+        durable_name: probeConsumerName,
+        filter_subject: 'agent.probe.completed',
+        ack_policy: 'explicit',
+        max_deliver: 5,
+        ack_wait: 30 * 1000000000,
+      });
+      console.log(`[normalizer] Created consumer ${probeConsumerName}`);
+    }
+    
+    const consumer2 = await js.consumers.get('PROBING', probeConsumerName);
+    const messages2 = await consumer2.consume();
+    
+    console.log('[normalizer] Subscribed to agent.probe.completed');
+    
+    (async () => {
+      for await (const msg of messages2) {
+        await processProbeCompleted(msg);
+      }
+    })();
+    
+    // =====================================
+    // Consumer 3: signals.updated
+    // =====================================
+    try {
+      await jsm.streams.info('SIGNALS');
+    } catch (err) {
+      await jsm.streams.add({
+        name: 'SIGNALS',
+        subjects: ['signals.updated', 'signals.health.changed'],
+        retention: 'limits',
+        max_age: 30 * 24 * 60 * 60 * 1000000000,
+        storage: 'file',
+      });
+    }
+    
+    const signalsConsumerName = 'normalizer-signals-updated';
+    try {
+      await jsm.consumers.info('SIGNALS', signalsConsumerName);
+    } catch (err) {
+      await jsm.consumers.add('SIGNALS', {
+        durable_name: signalsConsumerName,
+        filter_subject: 'signals.updated',
+        ack_policy: 'explicit',
+        max_deliver: 5,
+        ack_wait: 30 * 1000000000,
+      });
+      console.log(`[normalizer] Created consumer ${signalsConsumerName}`);
+    }
+    
+    const consumer3 = await js.consumers.get('SIGNALS', signalsConsumerName);
+    const messages3 = await consumer3.consume();
+    
+    console.log('[normalizer] Subscribed to signals.updated');
+    
+    (async () => {
+      for await (const msg of messages3) {
+        await processSignalsUpdated(msg);
       }
     })();
     
   } catch (err) {
     console.error('[normalizer] Subscription failed:', err);
-    // Retry subscription after delay
     setTimeout(startSubscription, 5000);
   }
 }

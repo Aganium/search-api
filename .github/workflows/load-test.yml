@@ -1,0 +1,330 @@
+# k6 Load Testing Workflow
+name: Load Tests
+
+on:
+  pull_request:
+    paths:
+      - 'src/**'
+      - 'load-tests/**'
+      - '.github/workflows/load-test.yml'
+  workflow_dispatch:
+    inputs:
+      test_type:
+        description: 'Test type to run'
+        required: true
+        default: 'smoke'
+        type: choice
+        options:
+          - smoke
+          - cached
+          - uncached
+          - faceted
+          - full
+          - soak
+      duration:
+        description: 'Test duration (e.g., 30s, 2m, 1h)'
+        required: false
+        default: '2m'
+      rps:
+        description: 'Requests per second'
+        required: false
+        default: '100'
+
+env:
+  K6_VERSION: '0.49.0'
+
+jobs:
+  # ============================================================
+  # Smoke Test - Runs on every PR (quick validation)
+  # ============================================================
+  smoke-test:
+    name: Smoke Test (30s)
+    runs-on: ubuntu-latest
+    if: github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && github.event.inputs.test_type == 'smoke')
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: agenium
+          POSTGRES_PASSWORD: agenium_dev
+          POSTGRES_DB: agenium_search
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+
+      opensearch:
+        image: opensearchproject/opensearch:2.11.1
+        env:
+          discovery.type: single-node
+          DISABLE_SECURITY_PLUGIN: "true"
+          OPENSEARCH_JAVA_OPTS: "-Xms512m -Xmx512m"
+        ports:
+          - 9200:9200
+
+      nats:
+        image: nats:2.10-alpine
+        ports:
+          - 4222:4222
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Run migrations
+        run: |
+          PGPASSWORD=agenium_dev psql -h localhost -U agenium -d agenium_search -f migrations/001_init.sql
+
+      - name: Initialize OpenSearch
+        run: |
+          sleep 10
+          ./scripts/opensearch-init.sh || true
+
+      - name: Start search-api
+        run: |
+          npm run start:search-api &
+          sleep 10
+          curl -s http://localhost:8080/health || exit 1
+        env:
+          POSTGRES_HOST: localhost
+          POSTGRES_USER: agenium
+          POSTGRES_PASSWORD: agenium_dev
+          POSTGRES_DB: agenium_search
+          REDIS_URL: redis://localhost:6379
+          NATS_URL: nats://localhost:4222
+          OPENSEARCH_URL: http://localhost:9200
+          PORT: 8080
+
+      - name: Install k6
+        run: |
+          curl -sL https://github.com/grafana/k6/releases/download/v${{ env.K6_VERSION }}/k6-v${{ env.K6_VERSION }}-linux-amd64.tar.gz | tar xz
+          sudo mv k6-v${{ env.K6_VERSION }}-linux-amd64/k6 /usr/local/bin/
+
+      - name: Run smoke tests
+        run: |
+          echo "=== Cached Search Smoke ==="
+          k6 run --duration 30s --vus 10 load-tests/k6/search_cached.js
+          
+          echo "=== Uncached Search Smoke ==="
+          k6 run --duration 30s --vus 5 load-tests/k6/search_uncached.js
+          
+          echo "=== Faceted Search Smoke ==="
+          k6 run --duration 30s --vus 5 load-tests/k6/search_faceted.js
+        env:
+          SEARCH_API_URL: http://localhost:8080
+          RPS: 50
+          DURATION: 30s
+
+  # ============================================================
+  # Full Load Test - Manual trigger only
+  # ============================================================
+  full-load-test:
+    name: Full Load Test
+    runs-on: ubuntu-latest
+    if: github.event_name == 'workflow_dispatch' && github.event.inputs.test_type == 'full'
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: agenium
+          POSTGRES_PASSWORD: agenium_dev
+          POSTGRES_DB: agenium_search
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+
+      opensearch:
+        image: opensearchproject/opensearch:2.11.1
+        env:
+          discovery.type: single-node
+          DISABLE_SECURITY_PLUGIN: "true"
+          OPENSEARCH_JAVA_OPTS: "-Xms1g -Xmx1g"
+        ports:
+          - 9200:9200
+
+      nats:
+        image: nats:2.10-alpine
+        ports:
+          - 4222:4222
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Run migrations
+        run: |
+          PGPASSWORD=agenium_dev psql -h localhost -U agenium -d agenium_search -f migrations/001_init.sql
+
+      - name: Initialize OpenSearch
+        run: |
+          sleep 15
+          ./scripts/opensearch-init.sh || true
+
+      - name: Start search-api (3 instances)
+        run: |
+          for port in 8080 8081 8082; do
+            PORT=$port npm run start:search-api &
+          done
+          sleep 15
+          for port in 8080 8081 8082; do
+            curl -s http://localhost:$port/health || exit 1
+          done
+        env:
+          POSTGRES_HOST: localhost
+          POSTGRES_USER: agenium
+          POSTGRES_PASSWORD: agenium_dev
+          POSTGRES_DB: agenium_search
+          REDIS_URL: redis://localhost:6379
+          NATS_URL: nats://localhost:4222
+          OPENSEARCH_URL: http://localhost:9200
+
+      - name: Install k6
+        run: |
+          curl -sL https://github.com/grafana/k6/releases/download/v${{ env.K6_VERSION }}/k6-v${{ env.K6_VERSION }}-linux-amd64.tar.gz | tar xz
+          sudo mv k6-v${{ env.K6_VERSION }}-linux-amd64/k6 /usr/local/bin/
+
+      - name: Run full load tests
+        run: |
+          echo "=== Cached Search Load Test ==="
+          k6 run load-tests/k6/search_cached.js
+          
+          echo "=== Uncached Search Load Test ==="
+          k6 run load-tests/k6/search_uncached.js
+          
+          echo "=== Faceted Search Load Test ==="
+          k6 run load-tests/k6/search_faceted.js
+        env:
+          SEARCH_API_URL: http://localhost:8080
+          DURATION: ${{ github.event.inputs.duration }}
+          RPS: ${{ github.event.inputs.rps }}
+
+      - name: Upload results
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: load-test-results
+          path: |
+            *.json
+            *.html
+
+  # ============================================================
+  # Soak Test - Manual trigger, long-running
+  # ============================================================
+  soak-test:
+    name: Soak Test (1h)
+    runs-on: ubuntu-latest
+    if: github.event_name == 'workflow_dispatch' && github.event.inputs.test_type == 'soak'
+    timeout-minutes: 90
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: agenium
+          POSTGRES_PASSWORD: agenium_dev
+          POSTGRES_DB: agenium_search
+        ports:
+          - 5432:5432
+
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+
+      opensearch:
+        image: opensearchproject/opensearch:2.11.1
+        env:
+          discovery.type: single-node
+          DISABLE_SECURITY_PLUGIN: "true"
+          OPENSEARCH_JAVA_OPTS: "-Xms1g -Xmx1g"
+        ports:
+          - 9200:9200
+
+      nats:
+        image: nats:2.10-alpine
+        ports:
+          - 4222:4222
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Setup and start services
+        run: |
+          PGPASSWORD=agenium_dev psql -h localhost -U agenium -d agenium_search -f migrations/001_init.sql
+          sleep 15
+          ./scripts/opensearch-init.sh || true
+          PORT=8080 npm run start:search-api &
+          sleep 10
+          curl -s http://localhost:8080/health
+        env:
+          POSTGRES_HOST: localhost
+          POSTGRES_USER: agenium
+          POSTGRES_PASSWORD: agenium_dev
+          POSTGRES_DB: agenium_search
+          REDIS_URL: redis://localhost:6379
+          NATS_URL: nats://localhost:4222
+          OPENSEARCH_URL: http://localhost:9200
+
+      - name: Install k6
+        run: |
+          curl -sL https://github.com/grafana/k6/releases/download/v${{ env.K6_VERSION }}/k6-v${{ env.K6_VERSION }}-linux-amd64.tar.gz | tar xz
+          sudo mv k6-v${{ env.K6_VERSION }}-linux-amd64/k6 /usr/local/bin/
+
+      - name: Run soak test
+        run: |
+          k6 run --out json=soak-results.json load-tests/k6/soak_1h.js
+        env:
+          SEARCH_API_URL: http://localhost:8080
+          DURATION: ${{ github.event.inputs.duration || '1h' }}
+          RPS: ${{ github.event.inputs.rps || '100' }}
+
+      - name: Upload soak results
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: soak-test-results
+          path: soak-results.json

@@ -1,0 +1,39 @@
+{
+  "query_synonyms": {
+    "translate": ["translator", "translation", "ترجمه", "localize", "i18n"],
+    "repo": ["repository", "github", "git", "source", "code"],
+    "payments": ["stripe", "ton", "invoice", "payment", "billing", "fintech"],
+    "browser": ["web", "scrape", "search", "crawl", "navigate"],
+    "database": ["sql", "postgres", "mysql", "db", "storage"],
+    "file": ["filesystem", "files", "storage", "disk", "directory"],
+    "ai": ["llm", "gpt", "claude", "openai", "anthropic", "ml", "machine learning"],
+    "chat": ["messaging", "conversation", "talk", "communicate"],
+    "api": ["rest", "graphql", "endpoint", "service", "http"],
+    "automation": ["workflow", "n8n", "pipeline", "automate", "bot"],
+    "memory": ["storage", "persist", "remember", "cache", "knowledge"],
+    "search": ["find", "query", "lookup", "discover", "brave"]
+  },
+  "capability_normalization": {
+    "github": "tool.github",
+    "filesystem": "tool.filesystem",
+    "file": "tool.filesystem",
+    "files": "tool.filesystem",
+    "search": "tool.web.search",
+    "brave": "mcp.brave_search",
+    "web": "tool.web",
+    "scrape": "tool.web.scrape",
+    "database": "tool.database",
+    "sql": "tool.database.sql",
+    "postgres": "tool.database.postgres",
+    "mysql": "tool.database.mysql",
+    "memory": "tool.memory",
+    "knowledge": "tool.knowledge_graph",
+    "translate": "tool.translation",
+    "payments": "tool.payments",
+    "stripe": "tool.payments.stripe",
+    "messaging": "a2a.messaging",
+    "tasks": "a2a.tasks",
+    "echo": "a2a.echo"
+  },
+  "max_expansions": 5
+}

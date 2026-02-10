@@ -211,7 +211,7 @@ services:
       OPENSEARCH_INDEX: agenium_documents
       ADMIN_TOKEN: ${ADMIN_TOKEN:-dev_admin_token}
       # Phase 7: Bug server integration
-      BUG_SERVER_ENABLED: ${BUG_SERVER_ENABLED:-0}
+      BUG_SERVER_ENABLED: ${BUG_SERVER_ENABLED:-1}
       BUG_SERVER_URL: ${BUG_SERVER_URL:-http://bug-server-mock:3000}
       BUG_SERVER_TOKEN: ${BUG_SERVER_TOKEN:-test_token}
     ports:
@@ -432,7 +432,7 @@ services:
       POSTGRES_DB: ${POSTGRES_DB:-agenium_search}
       NATS_URL: nats://nats:4222
       # Phase 7: Bug server integration
-      BUG_SERVER_ENABLED: ${BUG_SERVER_ENABLED:-0}
+      BUG_SERVER_ENABLED: ${BUG_SERVER_ENABLED:-1}
       BUG_SERVER_URL: ${BUG_SERVER_URL:-http://bug-server-mock:3000}
       BUG_SERVER_TOKEN: ${BUG_SERVER_TOKEN:-test_token}
       BUG_POLL_INTERVAL_SEC: ${BUG_POLL_INTERVAL_SEC:-30}
@@ -585,7 +585,7 @@ services:
       PORT: 3000
       BUG_SERVER_TOKEN: ${BUG_SERVER_TOKEN:-test_token}
     ports:
-      - "3100:3000"
+      - "3200:3000"
     healthcheck:
       test: ["CMD", "wget", "-q", "--spider", "http://127.0.0.1:3000/health"]
       interval: 5s

@@ -1,0 +1,127 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+namespace: agenium-search
+
+resources:
+  - ../../base
+
+# Production-specific patches
+patches:
+  # ConfigMap patch for production-specific values
+  - target:
+      kind: ConfigMap
+      name: agenium-search-config
+    patch: |-
+      - op: replace
+        path: /data/BUG_SERVER_ENABLED
+        value: "1"
+      - op: replace
+        path: /data/CRAWL_INTERVAL_MS
+        value: "300000"
+
+  # Increase replicas for production
+  - target:
+      kind: Deployment
+      name: search-api
+    patch: |-
+      - op: replace
+        path: /spec/replicas
+        value: 3
+
+  # Increase resources for search-api in production
+  - target:
+      kind: Deployment
+      name: search-api
+    patch: |-
+      - op: replace
+        path: /spec/template/spec/containers/0/resources/requests/memory
+        value: 256Mi
+      - op: replace
+        path: /spec/template/spec/containers/0/resources/requests/cpu
+        value: 200m
+      - op: replace
+        path: /spec/template/spec/containers/0/resources/limits/memory
+        value: 1Gi
+      - op: replace
+        path: /spec/template/spec/containers/0/resources/limits/cpu
+        value: 1000m
+
+  # Enable TLS in ingress
+  - target:
+      kind: Ingress
+      name: agenium-search-ingress
+    patch: |-
+      - op: add
+        path: /spec/tls
+        value:
+          - hosts:
+              - search.agenium.example.com
+            secretName: agenium-search-tls
+      - op: add
+        path: /metadata/annotations/cert-manager.io~1cluster-issuer
+        value: letsencrypt-prod
+
+  # Update HPA for production
+  - target:
+      kind: HorizontalPodAutoscaler
+      name: search-api-hpa
+    patch: |-
+      - op: replace
+        path: /spec/minReplicas
+        value: 3
+      - op: replace
+        path: /spec/maxReplicas
+        value: 20
+
+  # Increase OpenSearch resources for production
+  - target:
+      kind: StatefulSet
+      name: opensearch
+    patch: |-
+      - op: replace
+        path: /spec/template/spec/containers/0/resources/requests/memory
+        value: 2Gi
+      - op: replace
+        path: /spec/template/spec/containers/0/resources/limits/memory
+        value: 4Gi
+
+  # Increase Postgres resources
+  - target:
+      kind: StatefulSet
+      name: postgres
+    patch: |-
+      - op: replace
+        path: /spec/template/spec/containers/0/resources/requests/memory
+        value: 512Mi
+      - op: replace
+        path: /spec/template/spec/containers/0/resources/limits/memory
+        value: 2Gi
+
+images:
+  - name: agenium-search/search-api
+    newTag: v0.1.0
+  - name: agenium-search/dns-crawler
+    newTag: v0.1.0
+  - name: agenium-search/agent-prober
+    newTag: v0.1.0
+  - name: agenium-search/normalizer
+    newTag: v0.1.0
+  - name: agenium-search/indexer
+    newTag: v0.1.0
+  - name: agenium-search/signals-collector
+    newTag: v0.1.0
+  - name: agenium-search/mcp-crawler
+    newTag: v0.1.0
+  - name: agenium-search/resource-crawler
+    newTag: v0.1.0
+  - name: agenium-search/scheduler
+    newTag: v0.1.0
+
+labels:
+  - pairs:
+      environment: production
+    includeSelectors: false
+
+commonAnnotations:
+  environment: production

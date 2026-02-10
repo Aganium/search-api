@@ -1,0 +1,147 @@
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: agenium-search-ingress
+  namespace: agenium-search
+  labels:
+    app.kubernetes.io/part-of: agenium-search
+  annotations:
+    # NGINX Ingress Controller
+    kubernetes.io/ingress.class: nginx
+    nginx.ingress.kubernetes.io/proxy-body-size: "10m"
+    nginx.ingress.kubernetes.io/proxy-read-timeout: "60"
+    nginx.ingress.kubernetes.io/proxy-send-timeout: "60"
+    
+    # Rate limiting
+    nginx.ingress.kubernetes.io/limit-rps: "100"
+    nginx.ingress.kubernetes.io/limit-connections: "50"
+    
+    # TLS via cert-manager (uncomment in production)
+    # cert-manager.io/cluster-issuer: "letsencrypt-prod"
+    
+    # CORS (if needed)
+    # nginx.ingress.kubernetes.io/enable-cors: "true"
+    # nginx.ingress.kubernetes.io/cors-allow-origin: "*"
+spec:
+  # TLS configuration (uncomment in production)
+  # tls:
+  #   - hosts:
+  #       - search.agenium.example.com
+  #     secretName: agenium-search-tls
+  rules:
+    - host: search.agenium.example.com
+      http:
+        paths:
+          # Public search API
+          - path: /search
+            pathType: Prefix
+            backend:
+              service:
+                name: search-api
+                port:
+                  number: 8080
+          - path: /types
+            pathType: Exact
+            backend:
+              service:
+                name: search-api
+                port:
+                  number: 8080
+          - path: /stats
+            pathType: Exact
+            backend:
+              service:
+                name: search-api
+                port:
+                  number: 8080
+          - path: /documents
+            pathType: Prefix
+            backend:
+              service:
+                name: search-api
+                port:
+                  number: 8080
+          - path: /capabilities
+            pathType: Prefix
+            backend:
+              service:
+                name: search-api
+                port:
+                  number: 8080
+          - path: /ranking
+            pathType: Prefix
+            backend:
+              service:
+                name: search-api
+                port:
+                  number: 8080
+          - path: /agents
+            pathType: Prefix
+            backend:
+              service:
+                name: search-api
+                port:
+                  number: 8080
+          # Health endpoints
+          - path: /health
+            pathType: Exact
+            backend:
+              service:
+                name: search-api
+                port:
+                  number: 8080
+          - path: /ready
+            pathType: Exact
+            backend:
+              service:
+                name: search-api
+                port:
+                  number: 8080
+---
+# Separate Ingress for admin endpoints (with additional auth)
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: agenium-search-admin-ingress
+  namespace: agenium-search
+  labels:
+    app.kubernetes.io/part-of: agenium-search
+  annotations:
+    kubernetes.io/ingress.class: nginx
+    # Basic auth or other auth for admin endpoints
+    # nginx.ingress.kubernetes.io/auth-type: basic
+    # nginx.ingress.kubernetes.io/auth-secret: admin-basic-auth
+    # nginx.ingress.kubernetes.io/auth-realm: "Admin Area"
+    
+    # IP whitelist for admin (recommended)
+    # nginx.ingress.kubernetes.io/whitelist-source-range: "10.0.0.0/8,192.168.0.0/16"
+    
+    # Rate limiting (stricter for admin)
+    nginx.ingress.kubernetes.io/limit-rps: "10"
+spec:
+  rules:
+    - host: search.agenium.example.com
+      http:
+        paths:
+          - path: /admin
+            pathType: Prefix
+            backend:
+              service:
+                name: search-api
+                port:
+                  number: 8080
+          - path: /correlations
+            pathType: Prefix
+            backend:
+              service:
+                name: search-api
+                port:
+                  number: 8080
+          # Metrics should not be exposed publicly in production
+          # - path: /metrics
+          #   pathType: Exact
+          #   backend:
+          #     service:
+          #       name: search-api
+          #       port:
+          #         number: 8080

@@ -1,0 +1,13 @@
+# Default deny all ingress and egress in namespace
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: default-deny-all
+  namespace: agenium-search
+  labels:
+    app.kubernetes.io/part-of: agenium-search
+spec:
+  podSelector: {}
+  policyTypes:
+    - Ingress
+    - Egress

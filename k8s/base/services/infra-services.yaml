@@ -1,0 +1,85 @@
+# Infrastructure Services
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: postgres
+  namespace: agenium-search
+  labels:
+    app: postgres
+    tier: infra
+    app.kubernetes.io/part-of: agenium-search
+spec:
+  type: ClusterIP
+  ports:
+    - port: 5432
+      targetPort: 5432
+      protocol: TCP
+      name: postgres
+  selector:
+    app: postgres
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: redis
+  namespace: agenium-search
+  labels:
+    app: redis
+    tier: infra
+    app.kubernetes.io/part-of: agenium-search
+spec:
+  type: ClusterIP
+  ports:
+    - port: 6379
+      targetPort: 6379
+      protocol: TCP
+      name: redis
+  selector:
+    app: redis
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: nats
+  namespace: agenium-search
+  labels:
+    app: nats
+    tier: infra
+    app.kubernetes.io/part-of: agenium-search
+spec:
+  type: ClusterIP
+  ports:
+    - port: 4222
+      targetPort: 4222
+      protocol: TCP
+      name: client
+    - port: 8222
+      targetPort: 8222
+      protocol: TCP
+      name: monitoring
+  selector:
+    app: nats
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: opensearch
+  namespace: agenium-search
+  labels:
+    app: opensearch
+    tier: infra
+    app.kubernetes.io/part-of: agenium-search
+spec:
+  type: ClusterIP
+  ports:
+    - port: 9200
+      targetPort: 9200
+      protocol: TCP
+      name: http
+    - port: 9300
+      targetPort: 9300
+      protocol: TCP
+      name: transport
+  selector:
+    app: opensearch

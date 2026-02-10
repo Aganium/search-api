@@ -1,0 +1,7 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: agenium-search
+  labels:
+    app.kubernetes.io/name: agenium-search
+    app.kubernetes.io/part-of: agenium-search

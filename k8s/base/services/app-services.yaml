@@ -1,0 +1,163 @@
+# Application Services
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: search-api
+  namespace: agenium-search
+  labels:
+    app: search-api
+    app.kubernetes.io/part-of: agenium-search
+spec:
+  type: ClusterIP
+  ports:
+    - port: 8080
+      targetPort: 8080
+      protocol: TCP
+      name: http
+  selector:
+    app: search-api
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: scheduler
+  namespace: agenium-search
+  labels:
+    app: scheduler
+    app.kubernetes.io/part-of: agenium-search
+spec:
+  type: ClusterIP
+  ports:
+    - port: 8081
+      targetPort: 8081
+      protocol: TCP
+      name: http
+  selector:
+    app: scheduler
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: dns-crawler
+  namespace: agenium-search
+  labels:
+    app: dns-crawler
+    app.kubernetes.io/part-of: agenium-search
+spec:
+  type: ClusterIP
+  ports:
+    - port: 8082
+      targetPort: 8082
+      protocol: TCP
+      name: http
+  selector:
+    app: dns-crawler
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: agent-prober
+  namespace: agenium-search
+  labels:
+    app: agent-prober
+    app.kubernetes.io/part-of: agenium-search
+spec:
+  type: ClusterIP
+  ports:
+    - port: 8083
+      targetPort: 8083
+      protocol: TCP
+      name: http
+  selector:
+    app: agent-prober
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: normalizer
+  namespace: agenium-search
+  labels:
+    app: normalizer
+    app.kubernetes.io/part-of: agenium-search
+spec:
+  type: ClusterIP
+  ports:
+    - port: 8084
+      targetPort: 8084
+      protocol: TCP
+      name: http
+  selector:
+    app: normalizer
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: indexer
+  namespace: agenium-search
+  labels:
+    app: indexer
+    app.kubernetes.io/part-of: agenium-search
+spec:
+  type: ClusterIP
+  ports:
+    - port: 8085
+      targetPort: 8085
+      protocol: TCP
+      name: http
+  selector:
+    app: indexer
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: signals-collector
+  namespace: agenium-search
+  labels:
+    app: signals-collector
+    app.kubernetes.io/part-of: agenium-search
+spec:
+  type: ClusterIP
+  ports:
+    - port: 8086
+      targetPort: 8086
+      protocol: TCP
+      name: http
+  selector:
+    app: signals-collector
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: mcp-crawler
+  namespace: agenium-search
+  labels:
+    app: mcp-crawler
+    app.kubernetes.io/part-of: agenium-search
+spec:
+  type: ClusterIP
+  ports:
+    - port: 8087
+      targetPort: 8087
+      protocol: TCP
+      name: http
+  selector:
+    app: mcp-crawler
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: resource-crawler
+  namespace: agenium-search
+  labels:
+    app: resource-crawler
+    app.kubernetes.io/part-of: agenium-search
+spec:
+  type: ClusterIP
+  ports:
+    - port: 8088
+      targetPort: 8088
+      protocol: TCP
+      name: http
+  selector:
+    app: resource-crawler

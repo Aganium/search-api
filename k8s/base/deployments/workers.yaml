@@ -1,0 +1,590 @@
+# Worker Deployments - crawlers, normalizer, indexer, signals-collector
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: dns-crawler
+  namespace: agenium-search
+  labels:
+    app: dns-crawler
+    role: worker
+    app.kubernetes.io/part-of: agenium-search
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: dns-crawler
+  template:
+    metadata:
+      labels:
+        app: dns-crawler
+        role: worker
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "8082"
+    spec:
+      serviceAccountName: dns-crawler
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+      containers:
+        - name: dns-crawler
+          image: agenium-search/dns-crawler:latest
+          imagePullPolicy: Always
+          ports:
+            - containerPort: 8082
+          env:
+            - name: SERVICE_NAME
+              value: "dns-crawler"
+            - name: PORT
+              value: "8082"
+            - name: POSTGRES_USER
+              valueFrom:
+                secretKeyRef:
+                  name: agenium-search-secrets
+                  key: POSTGRES_USER
+            - name: POSTGRES_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: agenium-search-secrets
+                  key: POSTGRES_PASSWORD
+          envFrom:
+            - configMapRef:
+                name: agenium-search-config
+          resources:
+            requests:
+              memory: "64Mi"
+              cpu: "50m"
+            limits:
+              memory: "256Mi"
+              cpu: "200m"
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: 8082
+            initialDelaySeconds: 15
+            periodSeconds: 10
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: 8082
+            initialDelaySeconds: 5
+            periodSeconds: 5
+          securityContext:
+            allowPrivilegeEscalation: false
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: agent-prober
+  namespace: agenium-search
+  labels:
+    app: agent-prober
+    role: worker
+    app.kubernetes.io/part-of: agenium-search
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: agent-prober
+  template:
+    metadata:
+      labels:
+        app: agent-prober
+        role: worker
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "8083"
+    spec:
+      serviceAccountName: agent-prober
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+      containers:
+        - name: agent-prober
+          image: agenium-search/agent-prober:latest
+          imagePullPolicy: Always
+          ports:
+            - containerPort: 8083
+          env:
+            - name: SERVICE_NAME
+              value: "agent-prober"
+            - name: PORT
+              value: "8083"
+            - name: POSTGRES_USER
+              valueFrom:
+                secretKeyRef:
+                  name: agenium-search-secrets
+                  key: POSTGRES_USER
+            - name: POSTGRES_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: agenium-search-secrets
+                  key: POSTGRES_PASSWORD
+          envFrom:
+            - configMapRef:
+                name: agenium-search-config
+          resources:
+            requests:
+              memory: "64Mi"
+              cpu: "50m"
+            limits:
+              memory: "256Mi"
+              cpu: "200m"
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: 8083
+            initialDelaySeconds: 15
+            periodSeconds: 10
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: 8083
+            initialDelaySeconds: 5
+            periodSeconds: 5
+          securityContext:
+            allowPrivilegeEscalation: false
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: normalizer
+  namespace: agenium-search
+  labels:
+    app: normalizer
+    role: worker
+    app.kubernetes.io/part-of: agenium-search
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: normalizer
+  template:
+    metadata:
+      labels:
+        app: normalizer
+        role: worker
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "8084"
+    spec:
+      serviceAccountName: normalizer
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+      containers:
+        - name: normalizer
+          image: agenium-search/normalizer:latest
+          imagePullPolicy: Always
+          ports:
+            - containerPort: 8084
+          env:
+            - name: SERVICE_NAME
+              value: "normalizer"
+            - name: PORT
+              value: "8084"
+            - name: POSTGRES_USER
+              valueFrom:
+                secretKeyRef:
+                  name: agenium-search-secrets
+                  key: POSTGRES_USER
+            - name: POSTGRES_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: agenium-search-secrets
+                  key: POSTGRES_PASSWORD
+          envFrom:
+            - configMapRef:
+                name: agenium-search-config
+          resources:
+            requests:
+              memory: "64Mi"
+              cpu: "50m"
+            limits:
+              memory: "256Mi"
+              cpu: "200m"
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: 8084
+            initialDelaySeconds: 15
+            periodSeconds: 10
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: 8084
+            initialDelaySeconds: 5
+            periodSeconds: 5
+          securityContext:
+            allowPrivilegeEscalation: false
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: indexer
+  namespace: agenium-search
+  labels:
+    app: indexer
+    role: worker
+    app.kubernetes.io/part-of: agenium-search
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: indexer
+  template:
+    metadata:
+      labels:
+        app: indexer
+        role: worker
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "8085"
+    spec:
+      serviceAccountName: indexer
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+      containers:
+        - name: indexer
+          image: agenium-search/indexer:latest
+          imagePullPolicy: Always
+          ports:
+            - containerPort: 8085
+          env:
+            - name: SERVICE_NAME
+              value: "indexer"
+            - name: PORT
+              value: "8085"
+            - name: POSTGRES_USER
+              valueFrom:
+                secretKeyRef:
+                  name: agenium-search-secrets
+                  key: POSTGRES_USER
+            - name: POSTGRES_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: agenium-search-secrets
+                  key: POSTGRES_PASSWORD
+          envFrom:
+            - configMapRef:
+                name: agenium-search-config
+          resources:
+            requests:
+              memory: "64Mi"
+              cpu: "50m"
+            limits:
+              memory: "256Mi"
+              cpu: "200m"
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: 8085
+            initialDelaySeconds: 15
+            periodSeconds: 10
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: 8085
+            initialDelaySeconds: 5
+            periodSeconds: 5
+          securityContext:
+            allowPrivilegeEscalation: false
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: signals-collector
+  namespace: agenium-search
+  labels:
+    app: signals-collector
+    role: worker
+    app.kubernetes.io/part-of: agenium-search
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: signals-collector
+  template:
+    metadata:
+      labels:
+        app: signals-collector
+        role: worker
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "8086"
+    spec:
+      serviceAccountName: signals-collector
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+      containers:
+        - name: signals-collector
+          image: agenium-search/signals-collector:latest
+          imagePullPolicy: Always
+          ports:
+            - containerPort: 8086
+          env:
+            - name: SERVICE_NAME
+              value: "signals-collector"
+            - name: PORT
+              value: "8086"
+            - name: POSTGRES_USER
+              valueFrom:
+                secretKeyRef:
+                  name: agenium-search-secrets
+                  key: POSTGRES_USER
+            - name: POSTGRES_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: agenium-search-secrets
+                  key: POSTGRES_PASSWORD
+            - name: BUG_SERVER_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: agenium-search-secrets
+                  key: BUG_SERVER_TOKEN
+          envFrom:
+            - configMapRef:
+                name: agenium-search-config
+          resources:
+            requests:
+              memory: "64Mi"
+              cpu: "50m"
+            limits:
+              memory: "256Mi"
+              cpu: "200m"
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: 8086
+            initialDelaySeconds: 15
+            periodSeconds: 10
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: 8086
+            initialDelaySeconds: 5
+            periodSeconds: 5
+          securityContext:
+            allowPrivilegeEscalation: false
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: mcp-crawler
+  namespace: agenium-search
+  labels:
+    app: mcp-crawler
+    role: worker
+    app.kubernetes.io/part-of: agenium-search
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: mcp-crawler
+  template:
+    metadata:
+      labels:
+        app: mcp-crawler
+        role: worker
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "8087"
+    spec:
+      serviceAccountName: mcp-crawler
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+      containers:
+        - name: mcp-crawler
+          image: agenium-search/mcp-crawler:latest
+          imagePullPolicy: Always
+          ports:
+            - containerPort: 8087
+          env:
+            - name: SERVICE_NAME
+              value: "mcp-crawler"
+            - name: PORT
+              value: "8087"
+            - name: POSTGRES_USER
+              valueFrom:
+                secretKeyRef:
+                  name: agenium-search-secrets
+                  key: POSTGRES_USER
+            - name: POSTGRES_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: agenium-search-secrets
+                  key: POSTGRES_PASSWORD
+          envFrom:
+            - configMapRef:
+                name: agenium-search-config
+          resources:
+            requests:
+              memory: "64Mi"
+              cpu: "50m"
+            limits:
+              memory: "256Mi"
+              cpu: "200m"
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: 8087
+            initialDelaySeconds: 15
+            periodSeconds: 10
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: 8087
+            initialDelaySeconds: 5
+            periodSeconds: 5
+          securityContext:
+            allowPrivilegeEscalation: false
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: resource-crawler
+  namespace: agenium-search
+  labels:
+    app: resource-crawler
+    role: worker
+    app.kubernetes.io/part-of: agenium-search
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: resource-crawler
+  template:
+    metadata:
+      labels:
+        app: resource-crawler
+        role: worker
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "8088"
+    spec:
+      serviceAccountName: resource-crawler
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+      containers:
+        - name: resource-crawler
+          image: agenium-search/resource-crawler:latest
+          imagePullPolicy: Always
+          ports:
+            - containerPort: 8088
+          env:
+            - name: SERVICE_NAME
+              value: "resource-crawler"
+            - name: PORT
+              value: "8088"
+            - name: POSTGRES_USER
+              valueFrom:
+                secretKeyRef:
+                  name: agenium-search-secrets
+                  key: POSTGRES_USER
+            - name: POSTGRES_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: agenium-search-secrets
+                  key: POSTGRES_PASSWORD
+          envFrom:
+            - configMapRef:
+                name: agenium-search-config
+          resources:
+            requests:
+              memory: "64Mi"
+              cpu: "50m"
+            limits:
+              memory: "256Mi"
+              cpu: "200m"
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: 8088
+            initialDelaySeconds: 15
+            periodSeconds: 10
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: 8088
+            initialDelaySeconds: 5
+            periodSeconds: 5
+          securityContext:
+            allowPrivilegeEscalation: false
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: scheduler
+  namespace: agenium-search
+  labels:
+    app: scheduler
+    role: worker
+    app.kubernetes.io/part-of: agenium-search
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: scheduler
+  template:
+    metadata:
+      labels:
+        app: scheduler
+        role: worker
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "8081"
+    spec:
+      serviceAccountName: scheduler
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+      containers:
+        - name: scheduler
+          image: agenium-search/scheduler:latest
+          imagePullPolicy: Always
+          ports:
+            - containerPort: 8081
+          env:
+            - name: SERVICE_NAME
+              value: "scheduler"
+            - name: PORT
+              value: "8081"
+            - name: POSTGRES_USER
+              valueFrom:
+                secretKeyRef:
+                  name: agenium-search-secrets
+                  key: POSTGRES_USER
+            - name: POSTGRES_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: agenium-search-secrets
+                  key: POSTGRES_PASSWORD
+          envFrom:
+            - configMapRef:
+                name: agenium-search-config
+          resources:
+            requests:
+              memory: "64Mi"
+              cpu: "50m"
+            limits:
+              memory: "256Mi"
+              cpu: "200m"
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: 8081
+            initialDelaySeconds: 15
+            periodSeconds: 10
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: 8081
+            initialDelaySeconds: 5
+            periodSeconds: 5
+          securityContext:
+            allowPrivilegeEscalation: false

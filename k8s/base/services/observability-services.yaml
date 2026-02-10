@@ -1,0 +1,63 @@
+# Observability Services
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: otel-collector
+  namespace: agenium-search
+  labels:
+    app: otel-collector
+    app.kubernetes.io/part-of: agenium-search
+spec:
+  type: ClusterIP
+  ports:
+    - port: 4317
+      targetPort: 4317
+      protocol: TCP
+      name: grpc
+    - port: 4318
+      targetPort: 4318
+      protocol: TCP
+      name: http
+    - port: 8888
+      targetPort: 8888
+      protocol: TCP
+      name: metrics
+  selector:
+    app: otel-collector
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: prometheus
+  namespace: agenium-search
+  labels:
+    app: prometheus
+    app.kubernetes.io/part-of: agenium-search
+spec:
+  type: ClusterIP
+  ports:
+    - port: 9090
+      targetPort: 9090
+      protocol: TCP
+      name: http
+  selector:
+    app: prometheus
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: grafana
+  namespace: agenium-search
+  labels:
+    app: grafana
+    app.kubernetes.io/part-of: agenium-search
+spec:
+  type: ClusterIP
+  ports:
+    - port: 3000
+      targetPort: 3000
+      protocol: TCP
+      name: http
+  selector:
+    app: grafana

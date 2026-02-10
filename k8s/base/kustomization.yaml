@@ -1,0 +1,54 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+namespace: agenium-search
+
+resources:
+  # Namespace
+  - namespace.yaml
+  
+  # ConfigMaps
+  - configmaps/app-config.yaml
+  - configmaps/prometheus-config.yaml
+  - configmaps/otel-config.yaml
+  - configmaps/grafana-provisioning.yaml
+  
+  # Secrets
+  - secrets/app-secrets.yaml
+  
+  # RBAC
+  - rbac/service-accounts.yaml
+  
+  # Network Policies
+  - networkpolicies/default-deny.yaml
+  - networkpolicies/allow-policies.yaml
+  
+  # Services
+  - services/infra-services.yaml
+  - services/app-services.yaml
+  - services/observability-services.yaml
+  
+  # Deployments
+  - deployments/postgres.yaml
+  - deployments/redis.yaml
+  - deployments/nats.yaml
+  - deployments/opensearch.yaml
+  - deployments/search-api.yaml
+  - deployments/workers.yaml
+  - deployments/observability.yaml
+  
+  # HPA
+  - hpa/hpa.yaml
+  
+  # Ingress
+  - ingress/ingress.yaml
+
+labels:
+  - pairs:
+      app.kubernetes.io/managed-by: kustomize
+      app.kubernetes.io/part-of: agenium-search
+    includeSelectors: false
+
+# Common annotations for all resources
+commonAnnotations:
+  app.kubernetes.io/version: "0.1.0"

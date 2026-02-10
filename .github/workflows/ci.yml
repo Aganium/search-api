@@ -1,0 +1,253 @@
+name: CI
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+    branches: [main, master]
+
+env:
+  NODE_VERSION: '20'
+
+jobs:
+  lint:
+    name: Lint
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: 'npm'
+      
+      - name: Install dependencies
+        run: npm ci
+      
+      - name: Run ESLint (if available)
+        run: npm run lint --if-present
+        continue-on-error: true
+
+  test:
+    name: Test
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: agenium
+          POSTGRES_PASSWORD: agenium_dev
+          POSTGRES_DB: agenium_search
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+      
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+      
+      nats:
+        image: nats:2.10-alpine
+        ports:
+          - 4222:4222
+          - 8222:8222
+        options: >-
+          --health-cmd "wget -q --spider http://127.0.0.1:8222/healthz"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+      
+      opensearch:
+        image: opensearchproject/opensearch:2.11.1
+        env:
+          discovery.type: single-node
+          DISABLE_SECURITY_PLUGIN: true
+          OPENSEARCH_JAVA_OPTS: -Xms512m -Xmx512m
+        ports:
+          - 9200:9200
+        options: >-
+          --health-cmd "curl -s http://localhost:9200/_cluster/health"
+          --health-interval 15s
+          --health-timeout 10s
+          --health-retries 10
+          --health-start-period 60s
+
+    steps:
+      - uses: actions/checkout@v4
+      
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: 'npm'
+      
+      - name: Install dependencies
+        run: npm ci
+      
+      - name: Run migrations
+        run: |
+          PGPASSWORD=agenium_dev psql -h localhost -U agenium -d agenium_search -f migrations/001_init.sql
+      
+      - name: Initialize OpenSearch index
+        run: |
+          sleep 10
+          curl -X PUT "http://localhost:9200/agenium_documents" -H "Content-Type: application/json" -d '{"mappings":{"properties":{"type":{"type":"keyword"},"name":{"type":"text"},"tags":{"type":"keyword"}}}}'
+      
+      - name: Run unit tests
+        run: npm test --if-present
+        env:
+          POSTGRES_HOST: localhost
+          POSTGRES_USER: agenium
+          POSTGRES_PASSWORD: agenium_dev
+          POSTGRES_DB: agenium_search
+          REDIS_URL: redis://localhost:6379
+          NATS_URL: nats://localhost:4222
+          OPENSEARCH_URL: http://localhost:9200
+
+  docker-build:
+    name: Docker Build
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        service:
+          - search-api
+          - dns-crawler
+          - agent-prober
+          - normalizer
+          - indexer
+          - signals-collector
+          - mcp-crawler
+          - resource-crawler
+    steps:
+      - uses: actions/checkout@v4
+      
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+      
+      - name: Build ${{ matrix.service }}
+        uses: docker/build-push-action@v5
+        with:
+          context: .
+          file: infra/docker/Dockerfile.service
+          build-args: |
+            SERVICE_DIR=${{ matrix.service }}
+            PORT=8080
+          push: false
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+  k8s-validate:
+    name: Kubernetes Manifests Validation
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      
+      - name: Install kubeconform
+        run: |
+          wget -q https://github.com/yannh/kubeconform/releases/download/v0.6.4/kubeconform-linux-amd64.tar.gz
+          tar xzf kubeconform-linux-amd64.tar.gz
+          sudo mv kubeconform /usr/local/bin/
+      
+      - name: Install kustomize
+        run: |
+          curl -s "https://raw.githubusercontent.com/kubernetes-sigs/kustomize/master/hack/install_kustomize.sh" | bash
+          sudo mv kustomize /usr/local/bin/
+      
+      - name: Build staging overlay
+        run: kustomize build k8s/overlays/staging > /tmp/staging.yaml
+      
+      - name: Build production overlay
+        run: kustomize build k8s/overlays/production > /tmp/production.yaml
+      
+      - name: Validate staging manifests
+        run: |
+          kubeconform -strict -summary \
+            -kubernetes-version 1.28.0 \
+            -ignore-missing-schemas \
+            /tmp/staging.yaml
+      
+      - name: Validate production manifests
+        run: |
+          kubeconform -strict -summary \
+            -kubernetes-version 1.28.0 \
+            -ignore-missing-schemas \
+            /tmp/production.yaml
+      
+      - name: Check for deprecated APIs
+        run: |
+          # Basic check for deprecated APIs
+          if grep -E "apiVersion: extensions/v1beta1|apiVersion: apps/v1beta" /tmp/staging.yaml /tmp/production.yaml; then
+            echo "Found deprecated API versions"
+            exit 1
+          fi
+          echo "No deprecated APIs found"
+
+  integration-tests:
+    name: Integration Tests
+    runs-on: ubuntu-latest
+    needs: [docker-build]
+    steps:
+      - uses: actions/checkout@v4
+      
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: 'npm'
+      
+      - name: Install dependencies
+        run: |
+          npm ci
+          cd tests/integration && npm ci
+      
+      - name: Start services
+        run: |
+          docker compose -f infra/docker/docker-compose.dev.yml up -d
+          sleep 30
+      
+      - name: Wait for services
+        run: |
+          timeout 120 bash -c 'until curl -s http://localhost:8080/health | grep -q ok; do sleep 5; done'
+      
+      - name: Run integration tests
+        run: |
+          cd tests/integration
+          npm run test:phase6
+        env:
+          SEARCH_API_URL: http://localhost:8080
+          OPENSEARCH_URL: http://localhost:9200
+      
+      - name: Collect logs on failure
+        if: failure()
+        run: |
+          docker compose -f infra/docker/docker-compose.dev.yml logs
+      
+      - name: Cleanup
+        if: always()
+        run: |
+          docker compose -f infra/docker/docker-compose.dev.yml down -v
+
+  security-scan:
+    name: Security Scan
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      
+      - name: Run Trivy vulnerability scanner
+        uses: aquasecurity/trivy-action@master
+        with:
+          scan-type: 'fs'
+          scan-ref: '.'
+          severity: 'CRITICAL,HIGH'
+          exit-code: '0'  # Don't fail on vulnerabilities for now

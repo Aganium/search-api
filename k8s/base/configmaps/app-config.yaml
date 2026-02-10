@@ -1,0 +1,44 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: agenium-search-config
+  namespace: agenium-search
+  labels:
+    app.kubernetes.io/part-of: agenium-search
+data:
+  # Service Configuration
+  SERVICE_VERSION: "0.1.0"
+  
+  # Postgres
+  POSTGRES_HOST: "postgres"
+  POSTGRES_PORT: "5432"
+  POSTGRES_DB: "agenium_search"
+  
+  # Redis
+  REDIS_URL: "redis://redis:6379"
+  
+  # NATS
+  NATS_URL: "nats://nats:4222"
+  
+  # OpenSearch
+  OPENSEARCH_URL: "http://opensearch:9200"
+  OPENSEARCH_INDEX: "agenium_documents"
+  
+  # DNS System (external)
+  DNS_SYSTEM_HOST: "185.204.169.26"
+  
+  # Bug Server
+  BUG_SERVER_URL: "http://bug-server:3000"
+  BUG_POLL_INTERVAL_SEC: "30"
+  BUG_SIGNAL_WINDOW: "24h"
+  BUG_SERVER_ENABLED: "0"
+  
+  # Crawlers
+  CRAWL_INTERVAL_MS: "300000"
+  CRAWL_ON_STARTUP: "true"
+  MCP_SEED_FILE: "/app/config/mcp_seeds.json"
+  CONFIG_DIR: "/app/config"
+  
+  # OpenTelemetry
+  OTEL_EXPORTER_OTLP_ENDPOINT: "http://otel-collector:4318"
+  OTEL_SERVICE_NAME: "agenium-search"

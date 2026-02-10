@@ -48,7 +48,7 @@ services:
       - "8222:8222"
     command: ["--jetstream", "--http_port", "8222"]
     healthcheck:
-      test: ["CMD", "wget", "-q", "--spider", "http://localhost:8222/healthz"]
+      test: ["CMD", "wget", "-q", "--spider", "http://127.0.0.1:8222/healthz"]
       interval: 5s
       timeout: 3s
       retries: 10
@@ -137,11 +137,8 @@ services:
       - "8889:8889"   # Prometheus exporter
     volumes:
       - ./otel/otel-collector-config.yaml:/etc/otel/config.yaml:ro
-    healthcheck:
-      test: ["CMD", "wget", "-q", "--spider", "http://localhost:13133/"]
-      interval: 10s
-      timeout: 3s
-      retries: 10
+    # Note: OTel collector is a scratch image without shell, no internal healthcheck possible
+    # Health is verified via Prometheus scraping /metrics on port 8888
     networks:
       - agenium
 
@@ -214,7 +211,7 @@ services:
       migrations:
         condition: service_completed_successfully
     healthcheck:
-      test: ["CMD", "wget", "-q", "--spider", "http://localhost:8080/health"]
+      test: ["CMD", "wget", "-q", "--spider", "http://127.0.0.1:8080/health"]
       interval: 10s
       timeout: 3s
       retries: 5
@@ -238,7 +235,7 @@ services:
       postgres:
         condition: service_healthy
     healthcheck:
-      test: ["CMD", "wget", "-q", "--spider", "http://localhost:8081/health"]
+      test: ["CMD", "wget", "-q", "--spider", "http://127.0.0.1:8081/health"]
       interval: 10s
       timeout: 3s
       retries: 5
@@ -262,7 +259,7 @@ services:
       postgres:
         condition: service_healthy
     healthcheck:
-      test: ["CMD", "wget", "-q", "--spider", "http://localhost:8082/health"]
+      test: ["CMD", "wget", "-q", "--spider", "http://127.0.0.1:8082/health"]
       interval: 10s
       timeout: 3s
       retries: 5
@@ -284,7 +281,7 @@ services:
       nats:
         condition: service_healthy
     healthcheck:
-      test: ["CMD", "wget", "-q", "--spider", "http://localhost:8083/health"]
+      test: ["CMD", "wget", "-q", "--spider", "http://127.0.0.1:8083/health"]
       interval: 10s
       timeout: 3s
       retries: 5
@@ -306,7 +303,7 @@ services:
       nats:
         condition: service_healthy
     healthcheck:
-      test: ["CMD", "wget", "-q", "--spider", "http://localhost:8084/health"]
+      test: ["CMD", "wget", "-q", "--spider", "http://127.0.0.1:8084/health"]
       interval: 10s
       timeout: 3s
       retries: 5
@@ -332,7 +329,7 @@ services:
       opensearch:
         condition: service_healthy
     healthcheck:
-      test: ["CMD", "wget", "-q", "--spider", "http://localhost:8085/health"]
+      test: ["CMD", "wget", "-q", "--spider", "http://127.0.0.1:8085/health"]
       interval: 10s
       timeout: 3s
       retries: 5
@@ -356,7 +353,7 @@ services:
       postgres:
         condition: service_healthy
     healthcheck:
-      test: ["CMD", "wget", "-q", "--spider", "http://localhost:8086/health"]
+      test: ["CMD", "wget", "-q", "--spider", "http://127.0.0.1:8086/health"]
       interval: 10s
       timeout: 3s
       retries: 5
@@ -380,7 +377,7 @@ services:
       postgres:
         condition: service_healthy
     healthcheck:
-      test: ["CMD", "wget", "-q", "--spider", "http://localhost:8087/health"]
+      test: ["CMD", "wget", "-q", "--spider", "http://127.0.0.1:8087/health"]
       interval: 10s
       timeout: 3s
       retries: 5
@@ -404,7 +401,7 @@ services:
       postgres:
         condition: service_healthy
     healthcheck:
-      test: ["CMD", "wget", "-q", "--spider", "http://localhost:8088/health"]
+      test: ["CMD", "wget", "-q", "--spider", "http://127.0.0.1:8088/health"]
       interval: 10s
       timeout: 3s
       retries: 5

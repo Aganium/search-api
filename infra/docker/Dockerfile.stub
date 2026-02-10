@@ -10,7 +10,7 @@ COPY src/shared/stub-server.js ./stub-server.js
 
 # Health check built-in
 HEALTHCHECK --interval=10s --timeout=3s --start-period=5s --retries=3 \
-  CMD wget -q --spider http://localhost:${PORT:-8080}/health || exit 1
+  CMD wget -q --spider http://127.0.0.1:${PORT:-8080}/health || exit 1
 
 # Run as non-root
 USER node

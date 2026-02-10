@@ -100,12 +100,8 @@ CREATE TABLE IF NOT EXISTS documents (
   updated_at        TIMESTAMPTZ DEFAULT NOW(),
   indexed_at        TIMESTAMPTZ,
   
-  -- Search optimization
-  search_vector     TSVECTOR GENERATED ALWAYS AS (
-    setweight(to_tsvector('english', coalesce(name, '')), 'A') ||
-    setweight(to_tsvector('english', coalesce(description, '')), 'B') ||
-    setweight(to_tsvector('english', coalesce(array_to_string(tags, ' '), '')), 'C')
-  ) STORED
+  -- Search optimization (computed via trigger, not generated column due to tsvector volatility)
+  search_vector     TSVECTOR
 );
 
 -- Indexes for documents
@@ -279,10 +275,27 @@ CREATE INDEX IF NOT EXISTS idx_audit_log_created ON audit_log(created_at DESC);
 -- ============================================
 -- TRIGGERS
 -- ============================================
+-- Update search_vector trigger function
+CREATE OR REPLACE FUNCTION update_search_vector()
+RETURNS TRIGGER AS $$
+BEGIN
+  NEW.search_vector :=
+    setweight(to_tsvector('english', coalesce(NEW.name, '')), 'A') ||
+    setweight(to_tsvector('english', coalesce(NEW.description, '')), 'B') ||
+    setweight(to_tsvector('english', coalesce(array_to_string(NEW.tags, ' '), '')), 'C');
+  RETURN NEW;
+END;
+$$ LANGUAGE plpgsql;
+
 DROP TRIGGER IF EXISTS documents_updated_at ON documents;
 CREATE TRIGGER documents_updated_at
   BEFORE UPDATE ON documents
   FOR EACH ROW EXECUTE FUNCTION update_updated_at();
+
+DROP TRIGGER IF EXISTS documents_search_vector ON documents;
+CREATE TRIGGER documents_search_vector
+  BEFORE INSERT OR UPDATE ON documents
+  FOR EACH ROW EXECUTE FUNCTION update_search_vector();
 
 DROP TRIGGER IF EXISTS agents_raw_updated_at ON agents_raw;
 CREATE TRIGGER agents_raw_updated_at

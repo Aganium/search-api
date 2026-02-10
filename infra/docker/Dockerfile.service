@@ -1,0 +1,34 @@
+# Agenium Search - Service Dockerfile
+# Used for dns-crawler, normalizer, indexer, search-api
+
+FROM node:20-alpine
+
+# Install wget for healthcheck
+RUN apk add --no-cache wget
+
+WORKDIR /app
+
+# Copy package files first for better caching
+ARG SERVICE_DIR
+COPY src/${SERVICE_DIR}/package.json ./
+
+# Install dependencies
+RUN npm install --production
+
+# Copy service code
+COPY src/${SERVICE_DIR}/*.js ./
+
+# Copy config directory
+COPY config/ ./config/
+
+# Environment
+ENV NODE_ENV=production
+
+# Health check
+ARG PORT=8080
+ENV PORT=${PORT}
+HEALTHCHECK --interval=10s --timeout=3s --start-period=30s --retries=5 \
+  CMD wget -q --spider http://127.0.0.1:${PORT}/health || exit 1
+
+# Run
+CMD ["node", "index.js"]

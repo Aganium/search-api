@@ -1,0 +1,13 @@
+# Seed agents for MVP enumeration
+# One agent name per line (without agent:// prefix)
+# TODO: Replace with DNS System list endpoint when available
+#
+# Format: agent_name
+# Example: shannon.agent resolves to agent://shannon.agent
+#
+# Known agents from integration tests:
+shannon
+echo-test
+mamad
+openai-proxy
+anthropic-proxy

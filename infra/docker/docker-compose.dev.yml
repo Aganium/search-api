@@ -193,12 +193,22 @@ services:
   search-api:
     build:
       context: ../..
-      dockerfile: infra/docker/Dockerfile.stub
+      dockerfile: infra/docker/Dockerfile.service
+      args:
+        SERVICE_DIR: search-api
+        PORT: 8080
     container_name: agenium-search-api
     environment:
       SERVICE_NAME: search-api
       SERVICE_VERSION: ${SERVICE_VERSION:-0.1.0}
       PORT: 8080
+      POSTGRES_HOST: postgres
+      POSTGRES_USER: ${POSTGRES_USER:-agenium}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-agenium_dev}
+      POSTGRES_DB: ${POSTGRES_DB:-agenium_search}
+      REDIS_URL: redis://redis:6379
+      OPENSEARCH_URL: http://opensearch:9200
+      OPENSEARCH_INDEX: agenium_documents
     ports:
       - "8080:8080"
     depends_on:
@@ -210,11 +220,14 @@ services:
         condition: service_healthy
       migrations:
         condition: service_completed_successfully
+      opensearch-init:
+        condition: service_completed_successfully
     healthcheck:
       test: ["CMD", "wget", "-q", "--spider", "http://127.0.0.1:8080/health"]
       interval: 10s
       timeout: 3s
       retries: 5
+      start_period: 30s
     networks:
       - agenium
 
@@ -245,12 +258,24 @@ services:
   dns-crawler:
     build:
       context: ../..
-      dockerfile: infra/docker/Dockerfile.stub
+      dockerfile: infra/docker/Dockerfile.service
+      args:
+        SERVICE_DIR: dns-crawler
+        PORT: 8082
     container_name: agenium-dns-crawler
     environment:
       SERVICE_NAME: dns-crawler
       SERVICE_VERSION: ${SERVICE_VERSION:-0.1.0}
       PORT: 8082
+      POSTGRES_HOST: postgres
+      POSTGRES_USER: ${POSTGRES_USER:-agenium}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-agenium_dev}
+      POSTGRES_DB: ${POSTGRES_DB:-agenium_search}
+      NATS_URL: nats://nats:4222
+      DNS_SYSTEM_URL: http://185.204.169.26:3000
+      SEED_FILE: /app/config/seed_agents.txt
+      CRAWL_INTERVAL_MS: 300000
+      CRAWL_ON_STARTUP: "true"
     ports:
       - "8082:8082"
     depends_on:
@@ -258,11 +283,14 @@ services:
         condition: service_healthy
       postgres:
         condition: service_healthy
+      migrations:
+        condition: service_completed_successfully
     healthcheck:
       test: ["CMD", "wget", "-q", "--spider", "http://127.0.0.1:8082/health"]
       interval: 10s
       timeout: 3s
       retries: 5
+      start_period: 30s
     networks:
       - agenium
 
@@ -291,34 +319,57 @@ services:
   normalizer:
     build:
       context: ../..
-      dockerfile: infra/docker/Dockerfile.stub
+      dockerfile: infra/docker/Dockerfile.service
+      args:
+        SERVICE_DIR: normalizer
+        PORT: 8084
     container_name: agenium-normalizer
     environment:
       SERVICE_NAME: normalizer
       SERVICE_VERSION: ${SERVICE_VERSION:-0.1.0}
       PORT: 8084
+      POSTGRES_HOST: postgres
+      POSTGRES_USER: ${POSTGRES_USER:-agenium}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-agenium_dev}
+      POSTGRES_DB: ${POSTGRES_DB:-agenium_search}
+      NATS_URL: nats://nats:4222
     ports:
       - "8084:8084"
     depends_on:
       nats:
         condition: service_healthy
+      postgres:
+        condition: service_healthy
+      migrations:
+        condition: service_completed_successfully
     healthcheck:
       test: ["CMD", "wget", "-q", "--spider", "http://127.0.0.1:8084/health"]
       interval: 10s
       timeout: 3s
       retries: 5
+      start_period: 30s
     networks:
       - agenium
 
   indexer:
     build:
       context: ../..
-      dockerfile: infra/docker/Dockerfile.stub
+      dockerfile: infra/docker/Dockerfile.service
+      args:
+        SERVICE_DIR: indexer
+        PORT: 8085
     container_name: agenium-indexer
     environment:
       SERVICE_NAME: indexer
       SERVICE_VERSION: ${SERVICE_VERSION:-0.1.0}
       PORT: 8085
+      POSTGRES_HOST: postgres
+      POSTGRES_USER: ${POSTGRES_USER:-agenium}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-agenium_dev}
+      POSTGRES_DB: ${POSTGRES_DB:-agenium_search}
+      NATS_URL: nats://nats:4222
+      OPENSEARCH_URL: http://opensearch:9200
+      OPENSEARCH_INDEX: agenium_documents
     ports:
       - "8085:8085"
     depends_on:
@@ -328,11 +379,16 @@ services:
         condition: service_healthy
       opensearch:
         condition: service_healthy
+      migrations:
+        condition: service_completed_successfully
+      opensearch-init:
+        condition: service_completed_successfully
     healthcheck:
       test: ["CMD", "wget", "-q", "--spider", "http://127.0.0.1:8085/health"]
       interval: 10s
       timeout: 3s
       retries: 5
+      start_period: 30s
     networks:
       - agenium
 

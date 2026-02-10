@@ -1,0 +1,14 @@
+{
+  "name": "@agenium-search/integration-tests",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node pipeline.test.js"
+  },
+  "dependencies": {
+    "nats": "^2.19.0",
+    "@opensearch-project/opensearch": "^2.5.0",
+    "uuid": "^10.0.0"
+  }
+}

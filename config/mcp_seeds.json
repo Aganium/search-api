@@ -1,0 +1,42 @@
+[
+  {
+    "name": "filesystem-mcp",
+    "endpoint": "https://mcp.example.com/filesystem",
+    "description": "MCP server for filesystem operations",
+    "tags": ["filesystem", "files", "local"],
+    "auth_mode": "none",
+    "source_url": "https://github.com/modelcontextprotocol/servers"
+  },
+  {
+    "name": "github-mcp",
+    "endpoint": "https://mcp.example.com/github",
+    "description": "MCP server for GitHub operations",
+    "tags": ["github", "git", "repos", "issues", "prs"],
+    "auth_mode": "api_key",
+    "source_url": "https://github.com/modelcontextprotocol/servers"
+  },
+  {
+    "name": "postgres-mcp",
+    "endpoint": "https://mcp.example.com/postgres",
+    "description": "MCP server for PostgreSQL database operations",
+    "tags": ["database", "sql", "postgres"],
+    "auth_mode": "api_key",
+    "source_url": "https://github.com/modelcontextprotocol/servers"
+  },
+  {
+    "name": "brave-search-mcp",
+    "endpoint": "https://mcp.example.com/brave-search",
+    "description": "MCP server for Brave Search API",
+    "tags": ["search", "web", "brave"],
+    "auth_mode": "api_key",
+    "source_url": "https://github.com/modelcontextprotocol/servers"
+  },
+  {
+    "name": "memory-mcp",
+    "endpoint": "https://mcp.example.com/memory",
+    "description": "MCP server for persistent memory/knowledge graph",
+    "tags": ["memory", "knowledge", "graph", "persistence"],
+    "auth_mode": "none",
+    "source_url": "https://github.com/modelcontextprotocol/servers"
+  }
+]

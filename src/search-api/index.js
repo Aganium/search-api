@@ -262,6 +262,9 @@ async function getStats() {
         by_type: {
           terms: { field: 'type', size: 20 },
         },
+        by_health: {
+          terms: { field: 'signals.health', size: 10 },
+        },
         latest_updated: {
           max: { field: 'updated_at' },
         },
@@ -272,6 +275,11 @@ async function getStats() {
   const typeCounts = {};
   for (const bucket of aggResponse.body.aggregations.by_type.buckets) {
     typeCounts[bucket.key] = bucket.doc_count;
+  }
+  
+  const healthCounts = {};
+  for (const bucket of aggResponse.body.aggregations.by_health.buckets) {
+    healthCounts[bucket.key] = bucket.doc_count;
   }
   
   // Get total from Postgres for comparison
@@ -295,6 +303,7 @@ async function getStats() {
     opensearch: {
       total: aggResponse.body.hits.total.value,
       by_type: typeCounts,
+      by_health: healthCounts,
       last_updated: aggResponse.body.aggregations.latest_updated.value_as_string,
     },
     postgres: {
@@ -302,6 +311,80 @@ async function getStats() {
       last_indexed: lastIndexedResult.rows[0]?.last_indexed,
     },
     timestamp: new Date().toISOString(),
+  };
+}
+
+async function getTypes() {
+  const aggResponse = await opensearch.search({
+    index: config.opensearchIndex,
+    body: {
+      size: 0,
+      aggs: {
+        types: {
+          terms: { field: 'type', size: 20 },
+          aggs: {
+            avg_trust: {
+              avg: { field: 'signals.trust_score' },
+            },
+          },
+        },
+      },
+    },
+  });
+  
+  return aggResponse.body.aggregations.types.buckets.map(b => ({
+    type: b.key,
+    count: b.doc_count,
+    avg_trust_score: b.avg_trust?.value || 0,
+  }));
+}
+
+async function searchWithFacets(query, options = {}) {
+  const baseResult = await searchDocuments(query, options);
+  
+  // Get facet counts
+  const facetResponse = await opensearch.search({
+    index: config.opensearchIndex,
+    body: {
+      size: 0,
+      query: query ? {
+        multi_match: {
+          query: query.trim(),
+          fields: ['name^3', 'description', 'tags^2'],
+          type: 'best_fields',
+          fuzziness: 'AUTO',
+        },
+      } : { match_all: {} },
+      aggs: {
+        by_type: {
+          terms: { field: 'type', size: 20 },
+        },
+        by_health: {
+          terms: { field: 'signals.health', size: 10 },
+        },
+        by_tag: {
+          terms: { field: 'tags', size: 30 },
+        },
+      },
+    },
+  });
+  
+  return {
+    ...baseResult,
+    facets: {
+      counts_by_type: facetResponse.body.aggregations.by_type.buckets.reduce((acc, b) => {
+        acc[b.key] = b.doc_count;
+        return acc;
+      }, {}),
+      counts_by_health: facetResponse.body.aggregations.by_health.buckets.reduce((acc, b) => {
+        acc[b.key] = b.doc_count;
+        return acc;
+      }, {}),
+      top_tags: facetResponse.body.aggregations.by_tag.buckets.slice(0, 10).map(b => ({
+        tag: b.key,
+        count: b.doc_count,
+      })),
+    },
   };
 }
 
@@ -380,6 +463,51 @@ app.get('/stats', async (req, res) => {
     console.error('[search-api] Stats error:', err);
     res.status(500).json({
       error: 'Failed to get stats',
+      message: err.message,
+    });
+  }
+});
+
+// Types endpoint
+app.get('/types', async (req, res) => {
+  try {
+    const types = await getTypes();
+    res.json({ types });
+  } catch (err) {
+    console.error('[search-api] Types error:', err);
+    res.status(500).json({
+      error: 'Failed to get types',
+      message: err.message,
+    });
+  }
+});
+
+// Search with facets
+app.get('/search/faceted', async (req, res) => {
+  try {
+    const { q, type, tags, capability, health, min_trust, limit, cursor, sort } = req.query;
+    
+    const results = await searchWithFacets(q, {
+      type: type || null,
+      tags: tags ? tags.split(',') : [],
+      capability: capability || null,
+      health: health || null,
+      minTrust: min_trust ? parseFloat(min_trust) : null,
+      limit: Math.min(parseInt(limit) || 20, 100),
+      cursor: cursor || null,
+      sortBy: sort || 'relevance',
+    });
+    
+    searchRequestsTotal.inc({ status: 'success' });
+    
+    res.json(results);
+  } catch (err) {
+    console.error('[search-api] Faceted search error:', err);
+    searchRequestsTotal.inc({ status: 'error' });
+    searchErrorsTotal.inc({ error_type: err.name || 'unknown' });
+    
+    res.status(500).json({
+      error: 'Search failed',
       message: err.message,
     });
   }

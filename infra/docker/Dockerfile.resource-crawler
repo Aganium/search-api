@@ -1,0 +1,31 @@
+# Resource Crawler Service Dockerfile
+# Has plugin directory structure
+
+FROM node:20-alpine
+
+RUN apk add --no-cache wget
+
+WORKDIR /app
+
+# Copy package files
+COPY src/resource-crawler/package.json ./
+
+# Install dependencies
+RUN npm install --production
+
+# Copy main service code
+COPY src/resource-crawler/*.js ./
+
+# Copy plugins directory
+COPY src/resource-crawler/plugins/ ./plugins/
+
+# Copy config
+COPY config/ ./config/
+
+ENV NODE_ENV=production
+ENV PORT=8088
+
+HEALTHCHECK --interval=10s --timeout=3s --start-period=30s --retries=5 \
+  CMD wget -q --spider http://127.0.0.1:${PORT}/health || exit 1
+
+CMD ["node", "index.js"]

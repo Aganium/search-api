@@ -447,12 +447,23 @@ services:
   mcp-crawler:
     build:
       context: ../..
-      dockerfile: infra/docker/Dockerfile.stub
+      dockerfile: infra/docker/Dockerfile.service
+      args:
+        SERVICE_DIR: mcp-crawler
+        PORT: 8087
     container_name: agenium-mcp-crawler
     environment:
       SERVICE_NAME: mcp-crawler
       SERVICE_VERSION: ${SERVICE_VERSION:-0.1.0}
       PORT: 8087
+      POSTGRES_HOST: postgres
+      POSTGRES_USER: ${POSTGRES_USER:-agenium}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-agenium_dev}
+      POSTGRES_DB: ${POSTGRES_DB:-agenium_search}
+      NATS_URL: nats://nats:4222
+      MCP_SEED_FILE: /app/config/mcp_seeds.json
+      CRAWL_INTERVAL_MS: 300000
+      CRAWL_ON_STARTUP: "true"
     ports:
       - "8087:8087"
     depends_on:
@@ -460,23 +471,34 @@ services:
         condition: service_healthy
       postgres:
         condition: service_healthy
+      migrations:
+        condition: service_completed_successfully
     healthcheck:
       test: ["CMD", "wget", "-q", "--spider", "http://127.0.0.1:8087/health"]
       interval: 10s
       timeout: 3s
       retries: 5
+      start_period: 30s
     networks:
       - agenium
 
   resource-crawler:
     build:
       context: ../..
-      dockerfile: infra/docker/Dockerfile.stub
+      dockerfile: infra/docker/Dockerfile.resource-crawler
     container_name: agenium-resource-crawler
     environment:
       SERVICE_NAME: resource-crawler
       SERVICE_VERSION: ${SERVICE_VERSION:-0.1.0}
       PORT: 8088
+      POSTGRES_HOST: postgres
+      POSTGRES_USER: ${POSTGRES_USER:-agenium}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-agenium_dev}
+      POSTGRES_DB: ${POSTGRES_DB:-agenium_search}
+      NATS_URL: nats://nats:4222
+      CONFIG_DIR: /app/config
+      CRAWL_INTERVAL_MS: 600000
+      CRAWL_ON_STARTUP: "true"
     ports:
       - "8088:8088"
     depends_on:
@@ -484,11 +506,14 @@ services:
         condition: service_healthy
       postgres:
         condition: service_healthy
+      migrations:
+        condition: service_completed_successfully
     healthcheck:
       test: ["CMD", "wget", "-q", "--spider", "http://127.0.0.1:8088/health"]
       interval: 10s
       timeout: 3s
       retries: 5
+      start_period: 30s
     networks:
       - agenium
 

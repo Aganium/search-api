@@ -1,0 +1,20 @@
+[
+  {
+    "url": "https://petstore3.swagger.io/api/v3/openapi.json",
+    "name": "Petstore API",
+    "description": "Swagger Petstore sample API",
+    "tags": ["demo", "sample", "pets"]
+  },
+  {
+    "url": "https://api.github.com",
+    "name": "GitHub REST API",
+    "description": "GitHub REST API v3",
+    "tags": ["github", "git", "vcs"]
+  },
+  {
+    "url": "https://api.stripe.com/openapi/spec3.json",
+    "name": "Stripe API",
+    "description": "Stripe payment processing API",
+    "tags": ["payments", "stripe", "fintech"]
+  }
+]

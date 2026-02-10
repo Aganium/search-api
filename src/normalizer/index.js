@@ -206,6 +206,95 @@ function normalizeAgentDiscovered(payload) {
   return document;
 }
 
+function normalizeMcpDiscovered(payload) {
+  const { mcp_endpoint, name, description, tags, auth_mode, tools, source_url } = payload;
+  
+  return {
+    id: generateDocId(mcp_endpoint),
+    type: 'mcp_server',
+    name: name || 'Unknown MCP Server',
+    description: description || `MCP server at ${mcp_endpoint}`,
+    tags: tags || ['mcp'],
+    source: 'mcp-crawler',
+    urls: [mcp_endpoint, source_url].filter(Boolean),
+    created_at: new Date().toISOString(),
+    updated_at: new Date().toISOString(),
+    signals: {
+      health: payload.success ? 'healthy' : 'unknown',
+      latency_p95: null,
+      error_rate_24h: null,
+      trust_score: 0.5,
+      popularity_score: 0.0,
+    },
+    type_data: {
+      mcp_endpoint: mcp_endpoint,
+      auth_mode: auth_mode || 'none',
+      capabilities: [],
+      mcp_version: '1.0',
+      tools: tools || [],
+    },
+  };
+}
+
+function normalizeResourceDiscovered(payload) {
+  const { resource_type, source_url, name, description, tags, data } = payload;
+  
+  const document = {
+    id: generateDocId(source_url),
+    type: resource_type,
+    name: name || 'Unknown Resource',
+    description: description || '',
+    tags: tags || [resource_type],
+    source: 'resource-crawler',
+    urls: [source_url].filter(Boolean),
+    created_at: new Date().toISOString(),
+    updated_at: new Date().toISOString(),
+    signals: {
+      health: payload.success ? 'healthy' : 'unknown',
+      latency_p95: null,
+      error_rate_24h: null,
+      trust_score: 0.5,
+      popularity_score: 0.0,
+    },
+    type_data: data || {},
+  };
+  
+  // Add type-specific enrichments
+  switch (resource_type) {
+    case 'api_spec':
+      document.type_data.spec_format = data?.spec_format || 'openapi';
+      document.type_data.spec_version = data?.spec_version || 'unknown';
+      document.type_data.base_url = data?.base_url || '';
+      document.type_data.endpoints_count = data?.endpoints_count || 0;
+      document.type_data.auth_methods = data?.auth_methods || [];
+      break;
+      
+    case 'repo':
+      document.type_data.repo_url = data?.repo_url || source_url;
+      document.type_data.stars = data?.stars || 0;
+      document.type_data.forks = data?.forks || 0;
+      document.type_data.language = data?.language || 'Unknown';
+      document.type_data.last_commit = data?.last_commit || null;
+      // Use stars for popularity
+      document.signals.popularity_score = Math.min(data?.stars || 0, 100000) / 100000;
+      break;
+      
+    case 'prompt_pack':
+      document.type_data.prompt_count = data?.prompt_count || 0;
+      document.type_data.categories = data?.categories || [];
+      document.type_data.model_compatibility = data?.model_compatibility || [];
+      break;
+      
+    case 'workflow':
+      document.type_data.workflow_type = data?.workflow_type || 'custom';
+      document.type_data.steps_count = data?.steps_count || 0;
+      document.type_data.integrations = data?.integrations || [];
+      break;
+  }
+  
+  return document;
+}
+
 async function processAgentDiscovered(msg) {
   const traceId = uuidv7().replace(/-/g, '').substring(0, 32);
   
@@ -235,6 +324,56 @@ async function processAgentDiscovered(msg) {
     docsNormalizeErrorsTotal.inc({ error_type: err.name || 'unknown' });
     
     // NAK with delay for retry
+    msg.nak(5000);
+  }
+}
+
+async function processMcpDiscovered(msg) {
+  const traceId = uuidv7().replace(/-/g, '').substring(0, 32);
+  
+  try {
+    const event = jc.decode(msg.data);
+    const { payload } = event;
+    
+    console.log(`[normalizer] Processing mcp.discovered: ${payload.mcp_endpoint}`);
+    
+    const document = normalizeMcpDiscovered(payload);
+    const result = await upsertDocument(document);
+    document.id = result.id;
+    
+    await publishDocNormalized(document, 'upsert', event.trace_id || traceId);
+    
+    docsNormalizedTotal.inc({ type: 'mcp_server' });
+    msg.ack();
+    
+  } catch (err) {
+    console.error('[normalizer] Error processing mcp.discovered:', err);
+    docsNormalizeErrorsTotal.inc({ error_type: err.name || 'unknown' });
+    msg.nak(5000);
+  }
+}
+
+async function processResourceDiscovered(msg) {
+  const traceId = uuidv7().replace(/-/g, '').substring(0, 32);
+  
+  try {
+    const event = jc.decode(msg.data);
+    const { payload } = event;
+    
+    console.log(`[normalizer] Processing resource.discovered: ${payload.source_url} (${payload.resource_type})`);
+    
+    const document = normalizeResourceDiscovered(payload);
+    const result = await upsertDocument(document);
+    document.id = result.id;
+    
+    await publishDocNormalized(document, 'upsert', event.trace_id || traceId);
+    
+    docsNormalizedTotal.inc({ type: payload.resource_type });
+    msg.ack();
+    
+  } catch (err) {
+    console.error('[normalizer] Error processing resource.discovered:', err);
+    docsNormalizeErrorsTotal.inc({ error_type: err.name || 'unknown' });
     msg.nak(5000);
   }
 }
@@ -449,7 +588,63 @@ async function startSubscription() {
     })();
     
     // =====================================
-    // Consumer 2: agent.probe.completed
+    // Consumer 2: mcp.discovered
+    // =====================================
+    const mcpConsumerName = 'normalizer-mcp-discovered';
+    try {
+      await jsm.consumers.info('DISCOVERY', mcpConsumerName);
+    } catch (err) {
+      await jsm.consumers.add('DISCOVERY', {
+        durable_name: mcpConsumerName,
+        filter_subject: 'mcp.discovered',
+        ack_policy: 'explicit',
+        max_deliver: 5,
+        ack_wait: 30 * 1000000000,
+      });
+      console.log(`[normalizer] Created consumer ${mcpConsumerName}`);
+    }
+    
+    const consumer2 = await js.consumers.get('DISCOVERY', mcpConsumerName);
+    const messages2 = await consumer2.consume();
+    
+    console.log('[normalizer] Subscribed to mcp.discovered');
+    
+    (async () => {
+      for await (const msg of messages2) {
+        await processMcpDiscovered(msg);
+      }
+    })();
+    
+    // =====================================
+    // Consumer 3: resource.discovered
+    // =====================================
+    const resourceConsumerName = 'normalizer-resource-discovered';
+    try {
+      await jsm.consumers.info('DISCOVERY', resourceConsumerName);
+    } catch (err) {
+      await jsm.consumers.add('DISCOVERY', {
+        durable_name: resourceConsumerName,
+        filter_subject: 'resource.discovered',
+        ack_policy: 'explicit',
+        max_deliver: 5,
+        ack_wait: 30 * 1000000000,
+      });
+      console.log(`[normalizer] Created consumer ${resourceConsumerName}`);
+    }
+    
+    const consumer3 = await js.consumers.get('DISCOVERY', resourceConsumerName);
+    const messages3 = await consumer3.consume();
+    
+    console.log('[normalizer] Subscribed to resource.discovered');
+    
+    (async () => {
+      for await (const msg of messages3) {
+        await processResourceDiscovered(msg);
+      }
+    })();
+    
+    // =====================================
+    // Consumer 4: agent.probe.completed
     // =====================================
     try {
       await jsm.streams.info('PROBING');
@@ -477,19 +672,19 @@ async function startSubscription() {
       console.log(`[normalizer] Created consumer ${probeConsumerName}`);
     }
     
-    const consumer2 = await js.consumers.get('PROBING', probeConsumerName);
-    const messages2 = await consumer2.consume();
+    const consumer4 = await js.consumers.get('PROBING', probeConsumerName);
+    const messages4 = await consumer4.consume();
     
     console.log('[normalizer] Subscribed to agent.probe.completed');
     
     (async () => {
-      for await (const msg of messages2) {
+      for await (const msg of messages4) {
         await processProbeCompleted(msg);
       }
     })();
     
     // =====================================
-    // Consumer 3: signals.updated
+    // Consumer 5: signals.updated
     // =====================================
     try {
       await jsm.streams.info('SIGNALS');
@@ -517,13 +712,13 @@ async function startSubscription() {
       console.log(`[normalizer] Created consumer ${signalsConsumerName}`);
     }
     
-    const consumer3 = await js.consumers.get('SIGNALS', signalsConsumerName);
-    const messages3 = await consumer3.consume();
+    const consumer5 = await js.consumers.get('SIGNALS', signalsConsumerName);
+    const messages5 = await consumer5.consume();
     
     console.log('[normalizer] Subscribed to signals.updated');
     
     (async () => {
-      for await (const msg of messages3) {
+      for await (const msg of messages5) {
         await processSignalsUpdated(msg);
       }
     })();

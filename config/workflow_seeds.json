@@ -1,0 +1,35 @@
+[
+  {
+    "name": "Data Pipeline",
+    "description": "ETL workflow for data processing",
+    "tags": ["etl", "data", "pipeline"],
+    "workflow_type": "n8n",
+    "nodes": [
+      {"name": "Webhook Trigger", "type": "n8n-nodes-base.webhook"},
+      {"name": "Transform Data", "type": "n8n-nodes-base.code"},
+      {"name": "Save to DB", "type": "n8n-nodes-base.postgres"}
+    ]
+  },
+  {
+    "name": "AI Content Generator",
+    "description": "LangChain workflow for generating content with AI",
+    "tags": ["ai", "content", "langchain"],
+    "workflow_type": "langchain",
+    "nodes": [
+      {"name": "Prompt Template", "type": "prompt"},
+      {"name": "LLM Chain", "type": "chain"},
+      {"name": "Output Parser", "type": "parser"}
+    ]
+  },
+  {
+    "name": "Notification Bot",
+    "description": "Multi-channel notification workflow",
+    "tags": ["notifications", "slack", "email"],
+    "workflow_type": "n8n",
+    "nodes": [
+      {"name": "Schedule Trigger", "type": "n8n-nodes-base.cron"},
+      {"name": "Send Slack", "type": "n8n-nodes-base.slack"},
+      {"name": "Send Email", "type": "n8n-nodes-base.emailSend"}
+    ]
+  }
+]

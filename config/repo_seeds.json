@@ -1,0 +1,32 @@
+[
+  {
+    "url": "https://github.com/modelcontextprotocol/servers",
+    "name": "MCP Servers",
+    "description": "Official MCP server implementations",
+    "tags": ["mcp", "tools", "official"]
+  },
+  {
+    "url": "https://github.com/anthropics/anthropic-cookbook",
+    "name": "Anthropic Cookbook",
+    "description": "Code examples and guides for using Claude",
+    "tags": ["claude", "anthropic", "examples"]
+  },
+  {
+    "url": "https://github.com/langchain-ai/langchain",
+    "name": "LangChain",
+    "description": "Building applications with LLMs through composability",
+    "tags": ["langchain", "llm", "agents", "chains"]
+  },
+  {
+    "url": "https://github.com/openai/openai-cookbook",
+    "name": "OpenAI Cookbook",
+    "description": "Examples and guides for using the OpenAI API",
+    "tags": ["openai", "gpt", "examples"]
+  },
+  {
+    "url": "https://github.com/n8n-io/n8n",
+    "name": "n8n",
+    "description": "Fair-code workflow automation platform",
+    "tags": ["automation", "workflow", "n8n"]
+  }
+]

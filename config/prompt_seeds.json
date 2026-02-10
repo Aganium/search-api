@@ -1,0 +1,26 @@
+[
+  {
+    "name": "System Prompts Collection",
+    "description": "Curated collection of effective system prompts for various use cases",
+    "tags": ["system-prompts", "prompts", "templates"],
+    "categories": ["coding", "writing", "analysis"],
+    "model_compatibility": ["gpt-4", "claude", "llama"],
+    "prompt_count": 50
+  },
+  {
+    "name": "Code Review Prompts",
+    "description": "Prompts optimized for code review and analysis tasks",
+    "tags": ["code-review", "programming", "analysis"],
+    "categories": ["coding"],
+    "model_compatibility": ["gpt-4", "claude"],
+    "prompt_count": 25
+  },
+  {
+    "name": "Creative Writing Prompts",
+    "description": "Prompts for creative writing and storytelling",
+    "tags": ["creative", "writing", "stories"],
+    "categories": ["writing", "creative"],
+    "model_compatibility": ["gpt-4", "claude", "llama"],
+    "prompt_count": 40
+  }
+]

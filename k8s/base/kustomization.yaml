@@ -10,8 +10,10 @@ resources:
   # ConfigMaps
   - configmaps/app-config.yaml
   - configmaps/prometheus-config.yaml
+  - configmaps/prometheus-alerts.yaml
   - configmaps/otel-config.yaml
   - configmaps/grafana-provisioning.yaml
+  - configmaps/grafana-slo-dashboard.yaml
   
   # Secrets
   - secrets/app-secrets.yaml
@@ -22,6 +24,10 @@ resources:
   # Network Policies
   - networkpolicies/default-deny.yaml
   - networkpolicies/allow-policies.yaml
+  
+  # PVCs
+  - pvc/postgres-pvc.yaml
+  - pvc/opensearch-pvc.yaml
   
   # Services
   - services/infra-services.yaml
@@ -36,6 +42,13 @@ resources:
   - deployments/search-api.yaml
   - deployments/workers.yaml
   - deployments/observability.yaml
+  
+  # HA (PodDisruptionBudgets)
+  - ha/pdb.yaml
+  
+  # Backup CronJobs
+  - backup/postgres-backup.yaml
+  - backup/opensearch-backup.yaml
   
   # HPA
   - hpa/hpa.yaml

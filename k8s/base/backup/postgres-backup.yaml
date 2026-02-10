@@ -1,0 +1,179 @@
+# Postgres Backup CronJob
+# Runs daily pg_dump to S3-compatible storage
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: backup-credentials
+  namespace: agenium-search
+type: Opaque
+stringData:
+  # Replace with actual values or use sealed-secrets
+  BACKUP_S3_ENDPOINT: "https://s3.amazonaws.com"
+  BACKUP_BUCKET: "agenium-search-backups"
+  BACKUP_ACCESS_KEY: "REPLACE_WITH_ACCESS_KEY"
+  BACKUP_SECRET_KEY: "REPLACE_WITH_SECRET_KEY"
+  BACKUP_REGION: "us-east-1"
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: postgres-backup-scripts
+  namespace: agenium-search
+data:
+  backup.sh: |
+    #!/bin/bash
+    set -euo pipefail
+    
+    TIMESTAMP=$(date +%Y%m%d_%H%M%S)
+    BACKUP_FILE="/tmp/agenium_search_${TIMESTAMP}.sql.gz"
+    S3_PATH="s3://${BACKUP_BUCKET}/postgres/${TIMESTAMP}.sql.gz"
+    
+    echo "[$(date)] Starting Postgres backup..."
+    
+    # Create backup
+    PGPASSWORD="${POSTGRES_PASSWORD}" pg_dump \
+      -h "${POSTGRES_HOST}" \
+      -U "${POSTGRES_USER}" \
+      -d "${POSTGRES_DB}" \
+      --no-owner \
+      --no-acl \
+      | gzip > "${BACKUP_FILE}"
+    
+    BACKUP_SIZE=$(stat -c%s "${BACKUP_FILE}" 2>/dev/null || stat -f%z "${BACKUP_FILE}")
+    echo "[$(date)] Backup created: ${BACKUP_FILE} (${BACKUP_SIZE} bytes)"
+    
+    # Upload to S3
+    if [ -n "${BACKUP_S3_ENDPOINT:-}" ] && [ "${BACKUP_S3_ENDPOINT}" != "local" ]; then
+      echo "[$(date)] Uploading to S3: ${S3_PATH}"
+      aws s3 cp "${BACKUP_FILE}" "${S3_PATH}" \
+        --endpoint-url "${BACKUP_S3_ENDPOINT}"
+      echo "[$(date)] Upload complete"
+      
+      # Cleanup old backups (keep last 7 days)
+      aws s3 ls "s3://${BACKUP_BUCKET}/postgres/" --endpoint-url "${BACKUP_S3_ENDPOINT}" \
+        | awk '{print $4}' \
+        | sort -r \
+        | tail -n +8 \
+        | xargs -I {} aws s3 rm "s3://${BACKUP_BUCKET}/postgres/{}" --endpoint-url "${BACKUP_S3_ENDPOINT}" || true
+    else
+      echo "[$(date)] S3 not configured, keeping local backup"
+      mv "${BACKUP_FILE}" "/backups/$(basename ${BACKUP_FILE})"
+      # Cleanup old local backups
+      ls -t /backups/*.sql.gz 2>/dev/null | tail -n +8 | xargs rm -f || true
+    fi
+    
+    echo "[$(date)] Postgres backup complete"
+
+  restore.sh: |
+    #!/bin/bash
+    set -euo pipefail
+    
+    BACKUP_FILE="${1:-}"
+    
+    if [ -z "${BACKUP_FILE}" ]; then
+      echo "Usage: restore.sh <backup_file_or_s3_path>"
+      echo "Example: restore.sh s3://bucket/postgres/20240101_120000.sql.gz"
+      echo "Example: restore.sh /backups/agenium_search_20240101_120000.sql.gz"
+      exit 1
+    fi
+    
+    LOCAL_FILE="/tmp/restore.sql.gz"
+    
+    # Download if S3 path
+    if [[ "${BACKUP_FILE}" == s3://* ]]; then
+      echo "[$(date)] Downloading from S3: ${BACKUP_FILE}"
+      aws s3 cp "${BACKUP_FILE}" "${LOCAL_FILE}" \
+        --endpoint-url "${BACKUP_S3_ENDPOINT}"
+    else
+      LOCAL_FILE="${BACKUP_FILE}"
+    fi
+    
+    echo "[$(date)] Restoring database from ${LOCAL_FILE}..."
+    echo "WARNING: This will overwrite the current database!"
+    
+    gunzip -c "${LOCAL_FILE}" | PGPASSWORD="${POSTGRES_PASSWORD}" psql \
+      -h "${POSTGRES_HOST}" \
+      -U "${POSTGRES_USER}" \
+      -d "${POSTGRES_DB}"
+    
+    echo "[$(date)] Restore complete"
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: postgres-backup
+  namespace: agenium-search
+  labels:
+    app: postgres-backup
+    app.kubernetes.io/part-of: agenium-search
+spec:
+  schedule: "0 2 * * *"  # Daily at 2 AM UTC
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      activeDeadlineSeconds: 3600  # 1 hour timeout
+      backoffLimit: 2
+      template:
+        metadata:
+          labels:
+            app: postgres-backup
+        spec:
+          restartPolicy: OnFailure
+          containers:
+            - name: backup
+              image: postgres:16-alpine
+              command: ["/bin/bash", "/scripts/backup.sh"]
+              env:
+                - name: POSTGRES_HOST
+                  value: "postgres"
+                - name: POSTGRES_USER
+                  valueFrom:
+                    secretKeyRef:
+                      name: agenium-search-secrets
+                      key: POSTGRES_USER
+                - name: POSTGRES_PASSWORD
+                  valueFrom:
+                    secretKeyRef:
+                      name: agenium-search-secrets
+                      key: POSTGRES_PASSWORD
+                - name: POSTGRES_DB
+                  value: "agenium_search"
+              envFrom:
+                - secretRef:
+                    name: backup-credentials
+              resources:
+                requests:
+                  memory: "256Mi"
+                  cpu: "100m"
+                limits:
+                  memory: "512Mi"
+                  cpu: "500m"
+              volumeMounts:
+                - name: scripts
+                  mountPath: /scripts
+                - name: backups
+                  mountPath: /backups
+          volumes:
+            - name: scripts
+              configMap:
+                name: postgres-backup-scripts
+                defaultMode: 0755
+            - name: backups
+              persistentVolumeClaim:
+                claimName: backup-storage
+---
+# Local backup storage for staging (S3 for production)
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: backup-storage
+  namespace: agenium-search
+spec:
+  accessModes:
+    - ReadWriteOnce
+  resources:
+    requests:
+      storage: 10Gi

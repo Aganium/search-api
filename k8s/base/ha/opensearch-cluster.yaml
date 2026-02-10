@@ -1,0 +1,160 @@
+# OpenSearch 3-Node Cluster for Production
+# Combined master+data nodes for simplicity
+# Use in production overlay; staging uses single-node
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: opensearch-cluster-config
+  namespace: agenium-search
+data:
+  opensearch.yml: |
+    cluster.name: agenium-search
+    network.host: 0.0.0.0
+    
+    # Discovery
+    discovery.seed_hosts:
+      - opensearch-0.opensearch-headless.agenium-search.svc.cluster.local
+      - opensearch-1.opensearch-headless.agenium-search.svc.cluster.local
+      - opensearch-2.opensearch-headless.agenium-search.svc.cluster.local
+    cluster.initial_master_nodes:
+      - opensearch-0
+      - opensearch-1
+      - opensearch-2
+    
+    # Node roles (combined master+data)
+    node.master: true
+    node.data: true
+    node.ingest: true
+    
+    # Security (disabled for internal use)
+    plugins.security.disabled: true
+    
+    # Performance
+    indices.memory.index_buffer_size: 20%
+    thread_pool.write.queue_size: 1000
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: opensearch-headless
+  namespace: agenium-search
+  labels:
+    app: opensearch
+spec:
+  clusterIP: None
+  ports:
+    - name: http
+      port: 9200
+    - name: transport
+      port: 9300
+  selector:
+    app: opensearch
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: opensearch
+  namespace: agenium-search
+  labels:
+    app: opensearch
+    app.kubernetes.io/part-of: agenium-search
+spec:
+  serviceName: opensearch-headless
+  replicas: 3
+  selector:
+    matchLabels:
+      app: opensearch
+  template:
+    metadata:
+      labels:
+        app: opensearch
+        tier: infra
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "9200"
+        prometheus.io/path: "/_prometheus/metrics"
+    spec:
+      affinity:
+        podAntiAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            - labelSelector:
+                matchLabels:
+                  app: opensearch
+              topologyKey: kubernetes.io/hostname
+          preferredDuringSchedulingIgnoredDuringExecution:
+            - weight: 100
+              podAffinityTerm:
+                labelSelector:
+                  matchLabels:
+                    app: opensearch
+                topologyKey: topology.kubernetes.io/zone
+      terminationGracePeriodSeconds: 120
+      initContainers:
+        - name: sysctl
+          image: busybox:1.36
+          command: ['sysctl', '-w', 'vm.max_map_count=262144']
+          securityContext:
+            privileged: true
+        - name: fix-permissions
+          image: busybox:1.36
+          command: ['sh', '-c', 'chown -R 1000:1000 /usr/share/opensearch/data']
+          volumeMounts:
+            - name: data
+              mountPath: /usr/share/opensearch/data
+      containers:
+        - name: opensearch
+          image: opensearchproject/opensearch:2.11.1
+          env:
+            - name: node.name
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.name
+            - name: OPENSEARCH_JAVA_OPTS
+              value: "-Xms1g -Xmx1g"
+            - name: DISABLE_SECURITY_PLUGIN
+              value: "true"
+          ports:
+            - containerPort: 9200
+              name: http
+            - containerPort: 9300
+              name: transport
+          resources:
+            requests:
+              memory: "2Gi"
+              cpu: "500m"
+            limits:
+              memory: "4Gi"
+              cpu: "2000m"
+          livenessProbe:
+            httpGet:
+              path: /_cluster/health?local=true
+              port: 9200
+            initialDelaySeconds: 90
+            periodSeconds: 20
+            timeoutSeconds: 10
+          readinessProbe:
+            httpGet:
+              path: /_cluster/health?wait_for_status=yellow&timeout=5s
+              port: 9200
+            initialDelaySeconds: 30
+            periodSeconds: 10
+            timeoutSeconds: 10
+          volumeMounts:
+            - name: data
+              mountPath: /usr/share/opensearch/data
+            - name: config
+              mountPath: /usr/share/opensearch/config/opensearch.yml
+              subPath: opensearch.yml
+      volumes:
+        - name: config
+          configMap:
+            name: opensearch-cluster-config
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+      spec:
+        accessModes: ["ReadWriteOnce"]
+        resources:
+          requests:
+            storage: 50Gi

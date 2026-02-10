@@ -1,0 +1,285 @@
+# Prometheus Alert Rules for SLOs and Operational Health
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: prometheus-alerts
+  namespace: agenium-search
+data:
+  alerts.yml: |
+    groups:
+      # =====================================================
+      # SLO Alerts - Service Level Objectives
+      # =====================================================
+      - name: slo.availability
+        rules:
+          # Search API Availability SLO: 99.9%
+          - alert: SearchAPIAvailabilitySLOBreach
+            expr: |
+              (
+                sum(rate(http_requests_total{job="search-api", code=~"5.."}[5m]))
+                /
+                sum(rate(http_requests_total{job="search-api"}[5m]))
+              ) > 0.001
+            for: 5m
+            labels:
+              severity: critical
+              slo: availability
+            annotations:
+              summary: "Search API availability SLO breach (>0.1% errors)"
+              description: "Error rate is {{ $value | humanizePercentage }} over last 5m (SLO: <0.1%)"
+              runbook_url: "https://docs.agenium.io/runbooks/availability"
+
+          # Search API Error Budget Burn Rate
+          - alert: SearchAPIErrorBudgetBurning
+            expr: |
+              (
+                sum(increase(http_requests_total{job="search-api", code=~"5.."}[1h]))
+                /
+                sum(increase(http_requests_total{job="search-api"}[1h]))
+              ) > 0.005
+            for: 15m
+            labels:
+              severity: warning
+              slo: availability
+            annotations:
+              summary: "Search API error budget burning fast"
+              description: "Error rate {{ $value | humanizePercentage }} in last hour - burning 5x budget"
+
+      - name: slo.latency
+        rules:
+          # Search Latency SLO: p95 < 200ms cached, < 500ms uncached
+          - alert: SearchLatencyP95High
+            expr: |
+              histogram_quantile(0.95, 
+                sum(rate(http_request_duration_seconds_bucket{job="search-api", path="/search"}[5m])) by (le)
+              ) > 0.5
+            for: 5m
+            labels:
+              severity: warning
+              slo: latency
+            annotations:
+              summary: "Search API p95 latency exceeds 500ms"
+              description: "p95 latency is {{ $value | humanizeDuration }} (SLO: <500ms)"
+
+          - alert: SearchLatencyP95Critical
+            expr: |
+              histogram_quantile(0.95, 
+                sum(rate(http_request_duration_seconds_bucket{job="search-api", path="/search"}[5m])) by (le)
+              ) > 1.0
+            for: 5m
+            labels:
+              severity: critical
+              slo: latency
+            annotations:
+              summary: "Search API p95 latency critically high (>1s)"
+              description: "p95 latency is {{ $value | humanizeDuration }}"
+
+      - name: slo.freshness
+        rules:
+          # Index Freshness SLO: < 10 minutes since last indexed doc
+          - alert: IndexFreshnessStale
+            expr: |
+              (time() - max(indexer_last_document_indexed_timestamp_seconds)) > 600
+            for: 5m
+            labels:
+              severity: warning
+              slo: freshness
+            annotations:
+              summary: "Index freshness SLO breach (>10 min stale)"
+              description: "No documents indexed for {{ $value | humanizeDuration }}"
+
+          # Bug Ingestion Freshness: < 2 minutes
+          - alert: BugIngestionStale
+            expr: |
+              (time() - max(signals_collector_last_poll_timestamp_seconds)) > 120
+            for: 2m
+            labels:
+              severity: warning
+              slo: freshness
+            annotations:
+              summary: "Bug server polling stale (>2 min)"
+              description: "No bug poll for {{ $value | humanizeDuration }}"
+
+      # =====================================================
+      # Infrastructure Health Alerts
+      # =====================================================
+      - name: infra.opensearch
+        rules:
+          - alert: OpenSearchClusterRed
+            expr: opensearch_cluster_health_status{color="red"} == 1
+            for: 5m
+            labels:
+              severity: critical
+            annotations:
+              summary: "OpenSearch cluster status RED"
+              description: "Cluster has unassigned primary shards"
+              runbook_url: "https://docs.agenium.io/runbooks/opensearch-red"
+
+          - alert: OpenSearchClusterYellow
+            expr: opensearch_cluster_health_status{color="yellow"} == 1
+            for: 30m
+            labels:
+              severity: warning
+            annotations:
+              summary: "OpenSearch cluster status YELLOW for >30m"
+              description: "Cluster has unassigned replica shards"
+
+          - alert: OpenSearchDiskSpaceLow
+            expr: |
+              (opensearch_fs_total_available_bytes / opensearch_fs_total_total_bytes) < 0.15
+            for: 10m
+            labels:
+              severity: warning
+            annotations:
+              summary: "OpenSearch disk space low (<15%)"
+              description: "Available disk: {{ $value | humanizePercentage }}"
+
+      - name: infra.postgres
+        rules:
+          - alert: PostgresConnectionsHigh
+            expr: |
+              sum(pg_stat_activity_count) / pg_settings_max_connections > 0.8
+            for: 5m
+            labels:
+              severity: warning
+            annotations:
+              summary: "Postgres connections >80% of max"
+              description: "{{ $value | humanizePercentage }} connections used"
+
+          - alert: PostgresReplicationLag
+            expr: pg_replication_lag > 30
+            for: 5m
+            labels:
+              severity: warning
+            annotations:
+              summary: "Postgres replication lag >30s"
+              description: "Replica is {{ $value | humanizeDuration }} behind"
+
+          - alert: PostgresDeadlocks
+            expr: increase(pg_stat_database_deadlocks[5m]) > 0
+            for: 1m
+            labels:
+              severity: warning
+            annotations:
+              summary: "Postgres deadlocks detected"
+              description: "{{ $value }} deadlocks in last 5m"
+
+      - name: infra.nats
+        rules:
+          - alert: NATSSlowConsumer
+            expr: nats_consumer_pending_messages > 10000
+            for: 5m
+            labels:
+              severity: warning
+            annotations:
+              summary: "NATS consumer has high pending messages"
+              description: "{{ $value }} pending messages"
+
+          - alert: NATSClusterNotHealthy
+            expr: nats_server_cluster_size < 3
+            for: 5m
+            labels:
+              severity: critical
+            annotations:
+              summary: "NATS cluster size <3"
+              description: "Only {{ $value }} nodes in cluster"
+
+      - name: infra.redis
+        rules:
+          - alert: RedisMemoryHigh
+            expr: redis_memory_used_bytes / redis_memory_max_bytes > 0.9
+            for: 5m
+            labels:
+              severity: warning
+            annotations:
+              summary: "Redis memory >90%"
+              description: "Using {{ $value | humanizePercentage }} of max memory"
+
+          - alert: RedisConnectionsHigh
+            expr: redis_connected_clients > 1000
+            for: 5m
+            labels:
+              severity: warning
+            annotations:
+              summary: "Redis connections high (>1000)"
+              description: "{{ $value }} connected clients"
+
+      # =====================================================
+      # Application Health Alerts
+      # =====================================================
+      - name: app.health
+        rules:
+          - alert: ServiceDown
+            expr: up{job=~"search-api|dns-crawler|agent-prober|normalizer|indexer|signals-collector"} == 0
+            for: 2m
+            labels:
+              severity: critical
+            annotations:
+              summary: "Service {{ $labels.job }} is down"
+              description: "Service has been unreachable for >2m"
+
+          - alert: PodRestartingFrequently
+            expr: |
+              increase(kube_pod_container_status_restarts_total{namespace="agenium-search"}[1h]) > 3
+            for: 5m
+            labels:
+              severity: warning
+            annotations:
+              summary: "Pod {{ $labels.pod }} restarting frequently"
+              description: "{{ $value }} restarts in last hour"
+
+          - alert: PodNotReady
+            expr: |
+              kube_pod_status_ready{namespace="agenium-search", condition="true"} == 0
+            for: 5m
+            labels:
+              severity: warning
+            annotations:
+              summary: "Pod {{ $labels.pod }} not ready"
+              description: "Pod has been not ready for >5m"
+
+          - alert: HighMemoryUsage
+            expr: |
+              container_memory_working_set_bytes{namespace="agenium-search"} 
+              / container_spec_memory_limit_bytes{namespace="agenium-search"} > 0.9
+            for: 5m
+            labels:
+              severity: warning
+            annotations:
+              summary: "Container {{ $labels.container }} memory >90%"
+              description: "Memory usage: {{ $value | humanizePercentage }}"
+
+      # =====================================================
+      # Crawler Health Alerts
+      # =====================================================
+      - name: app.crawlers
+        rules:
+          - alert: DNSCrawlerNotIndexing
+            expr: |
+              increase(dns_crawler_agents_discovered_total[30m]) == 0
+            for: 30m
+            labels:
+              severity: warning
+            annotations:
+              summary: "DNS crawler not discovering agents"
+              description: "No new agents discovered in 30m"
+
+          - alert: AgentProberHighFailureRate
+            expr: |
+              sum(rate(agent_prober_probe_failures_total[5m])) 
+              / sum(rate(agent_prober_probes_total[5m])) > 0.5
+            for: 10m
+            labels:
+              severity: warning
+            annotations:
+              summary: "Agent prober failure rate >50%"
+              description: "{{ $value | humanizePercentage }} of probes failing"
+
+          - alert: NormalizerBacklogHigh
+            expr: normalizer_queue_depth > 1000
+            for: 10m
+            labels:
+              severity: warning
+            annotations:
+              summary: "Normalizer queue backlog high"
+              description: "{{ $value }} items in queue"

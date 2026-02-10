@@ -1,0 +1,117 @@
+# PodDisruptionBudgets for High Availability
+---
+# search-api: Ensure at least 2 pods during disruptions
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: search-api-pdb
+  namespace: agenium-search
+  labels:
+    app.kubernetes.io/part-of: agenium-search
+spec:
+  minAvailable: 2
+  selector:
+    matchLabels:
+      app: search-api
+---
+# Workers: Ensure at least 1 pod per worker type during disruptions
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: dns-crawler-pdb
+  namespace: agenium-search
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels:
+      app: dns-crawler
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: agent-prober-pdb
+  namespace: agenium-search
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels:
+      app: agent-prober
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: normalizer-pdb
+  namespace: agenium-search
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels:
+      app: normalizer
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: indexer-pdb
+  namespace: agenium-search
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels:
+      app: indexer
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: signals-collector-pdb
+  namespace: agenium-search
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels:
+      app: signals-collector
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: mcp-crawler-pdb
+  namespace: agenium-search
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels:
+      app: mcp-crawler
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: resource-crawler-pdb
+  namespace: agenium-search
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels:
+      app: resource-crawler
+---
+# OpenSearch: Maintain quorum
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: opensearch-pdb
+  namespace: agenium-search
+spec:
+  minAvailable: 2
+  selector:
+    matchLabels:
+      app: opensearch
+---
+# NATS: Maintain quorum for clustered mode
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: nats-pdb
+  namespace: agenium-search
+spec:
+  minAvailable: 2
+  selector:
+    matchLabels:
+      app: nats

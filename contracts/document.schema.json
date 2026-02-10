@@ -1,0 +1,375 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://agenium-search.io/schemas/document.json",
+  "title": "Document",
+  "description": "Canonical document model for Agenium Search",
+  "type": "object",
+  "required": ["id", "type", "name", "source", "updated_at"],
+  "properties": {
+    "id": {
+      "type": "string",
+      "format": "uuid",
+      "description": "UUIDv7 document identifier"
+    },
+    "type": {
+      "type": "string",
+      "enum": ["agent", "mcp_server", "tool", "api_spec", "prompt_pack", "workflow", "repo", "package", "dataset"],
+      "description": "Document type"
+    },
+    "name": {
+      "type": "string",
+      "maxLength": 255,
+      "description": "Human-readable name"
+    },
+    "description": {
+      "type": "string",
+      "description": "Detailed description"
+    },
+    "tags": {
+      "type": "array",
+      "items": { "type": "string" },
+      "default": [],
+      "description": "Categorization tags"
+    },
+    "source": {
+      "type": "string",
+      "maxLength": 100,
+      "description": "Crawler/service that discovered this"
+    },
+    "urls": {
+      "type": "array",
+      "items": { "type": "string", "format": "uri" },
+      "default": [],
+      "description": "Associated URLs"
+    },
+    "created_at": {
+      "type": "string",
+      "format": "date-time",
+      "description": "First discovery timestamp"
+    },
+    "updated_at": {
+      "type": "string",
+      "format": "date-time",
+      "description": "Last update timestamp"
+    },
+    "signals": {
+      "$ref": "#/definitions/Signals"
+    },
+    "agent": {
+      "$ref": "#/definitions/AgentFields"
+    },
+    "mcp": {
+      "$ref": "#/definitions/McpFields"
+    },
+    "tool": {
+      "$ref": "#/definitions/ToolFields"
+    },
+    "api_spec": {
+      "$ref": "#/definitions/ApiSpecFields"
+    },
+    "prompt_pack": {
+      "$ref": "#/definitions/PromptPackFields"
+    },
+    "workflow": {
+      "$ref": "#/definitions/WorkflowFields"
+    },
+    "repo": {
+      "$ref": "#/definitions/RepoFields"
+    },
+    "package": {
+      "$ref": "#/definitions/PackageFields"
+    },
+    "dataset": {
+      "$ref": "#/definitions/DatasetFields"
+    }
+  },
+  "definitions": {
+    "Signals": {
+      "type": "object",
+      "properties": {
+        "health": {
+          "type": "string",
+          "enum": ["healthy", "degraded", "unhealthy", "unknown"],
+          "default": "unknown"
+        },
+        "latency_p95": {
+          "type": ["integer", "null"],
+          "minimum": 0,
+          "description": "P95 latency in milliseconds"
+        },
+        "error_rate_24h": {
+          "type": ["number", "null"],
+          "minimum": 0,
+          "maximum": 1,
+          "description": "Error rate over last 24 hours (0.0-1.0)"
+        },
+        "trust_score": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "default": 0.5,
+          "description": "Trust score (0.0-1.0)"
+        },
+        "popularity_score": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "default": 0,
+          "description": "Popularity score (0.0-1.0)"
+        }
+      }
+    },
+    "AgentFields": {
+      "type": "object",
+      "required": ["agent_uri", "endpoint"],
+      "properties": {
+        "agent_uri": {
+          "type": "string",
+          "pattern": "^agent://[a-zA-Z0-9.-]+$",
+          "description": "Agent URI (agent://name)"
+        },
+        "endpoint": {
+          "type": "string",
+          "format": "uri",
+          "description": "Agent endpoint URL"
+        },
+        "public_key": {
+          "type": "string",
+          "description": "Public key for verification (ed25519:...)"
+        },
+        "protocol_versions": {
+          "type": "array",
+          "items": { "type": "string" },
+          "description": "Supported protocol versions"
+        },
+        "capabilities": {
+          "type": "array",
+          "items": { "type": "string" },
+          "description": "Agent capabilities"
+        },
+        "methods": {
+          "type": "array",
+          "items": { "$ref": "#/definitions/AgentMethod" },
+          "description": "Available methods"
+        }
+      }
+    },
+    "AgentMethod": {
+      "type": "object",
+      "required": ["name"],
+      "properties": {
+        "name": {
+          "type": "string",
+          "description": "Method name"
+        },
+        "description": {
+          "type": "string",
+          "description": "Method description"
+        },
+        "input_schema": {
+          "type": "object",
+          "description": "JSON Schema for input"
+        },
+        "output_schema": {
+          "type": "object",
+          "description": "JSON Schema for output"
+        }
+      }
+    },
+    "McpFields": {
+      "type": "object",
+      "required": ["mcp_endpoint"],
+      "properties": {
+        "mcp_endpoint": {
+          "type": "string",
+          "format": "uri",
+          "description": "MCP server endpoint"
+        },
+        "tools": {
+          "type": "array",
+          "items": { "$ref": "#/definitions/McpTool" },
+          "description": "Available tools"
+        },
+        "auth_mode": {
+          "type": "string",
+          "enum": ["none", "api_key", "oauth", "mtls"],
+          "description": "Authentication mode"
+        },
+        "capabilities": {
+          "type": "array",
+          "items": { "type": "string" },
+          "description": "Server capabilities"
+        },
+        "mcp_version": {
+          "type": "string",
+          "description": "MCP protocol version"
+        }
+      }
+    },
+    "McpTool": {
+      "type": "object",
+      "required": ["name"],
+      "properties": {
+        "name": {
+          "type": "string",
+          "description": "Tool name"
+        },
+        "description": {
+          "type": "string",
+          "description": "Tool description"
+        },
+        "input_schema": {
+          "type": "object",
+          "description": "JSON Schema for input"
+        }
+      }
+    },
+    "ToolFields": {
+      "type": "object",
+      "properties": {
+        "tool_type": {
+          "type": "string",
+          "enum": ["cli", "api", "library", "service"]
+        },
+        "install_command": {
+          "type": ["string", "null"]
+        },
+        "usage_example": {
+          "type": ["string", "null"]
+        },
+        "platforms": {
+          "type": "array",
+          "items": { "type": "string" }
+        },
+        "languages": {
+          "type": "array",
+          "items": { "type": "string" }
+        }
+      }
+    },
+    "ApiSpecFields": {
+      "type": "object",
+      "required": ["spec_format"],
+      "properties": {
+        "spec_format": {
+          "type": "string",
+          "enum": ["openapi", "graphql", "grpc", "asyncapi"]
+        },
+        "spec_version": {
+          "type": "string"
+        },
+        "base_url": {
+          "type": "string",
+          "format": "uri"
+        },
+        "endpoints_count": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "auth_methods": {
+          "type": "array",
+          "items": { "type": "string" }
+        }
+      }
+    },
+    "PromptPackFields": {
+      "type": "object",
+      "properties": {
+        "prompt_count": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "categories": {
+          "type": "array",
+          "items": { "type": "string" }
+        },
+        "model_compatibility": {
+          "type": "array",
+          "items": { "type": "string" }
+        }
+      }
+    },
+    "WorkflowFields": {
+      "type": "object",
+      "properties": {
+        "workflow_type": {
+          "type": "string",
+          "enum": ["n8n", "langchain", "custom"]
+        },
+        "steps_count": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "integrations": {
+          "type": "array",
+          "items": { "type": "string" }
+        }
+      }
+    },
+    "RepoFields": {
+      "type": "object",
+      "required": ["repo_url"],
+      "properties": {
+        "repo_url": {
+          "type": "string",
+          "format": "uri"
+        },
+        "stars": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "forks": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "language": {
+          "type": "string"
+        },
+        "last_commit": {
+          "type": "string",
+          "format": "date-time"
+        }
+      }
+    },
+    "PackageFields": {
+      "type": "object",
+      "required": ["registry", "package_name"],
+      "properties": {
+        "registry": {
+          "type": "string",
+          "enum": ["npm", "pypi", "crates", "go"]
+        },
+        "package_name": {
+          "type": "string"
+        },
+        "latest_version": {
+          "type": "string"
+        },
+        "downloads_weekly": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+    "DatasetFields": {
+      "type": "object",
+      "properties": {
+        "format": {
+          "type": "string",
+          "enum": ["json", "csv", "parquet", "other"]
+        },
+        "size_bytes": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "rows_count": {
+          "type": ["integer", "null"],
+          "minimum": 0
+        },
+        "license": {
+          "type": "string"
+        }
+      }
+    }
+  }
+}

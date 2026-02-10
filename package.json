@@ -1,0 +1,38 @@
+{
+  "name": "agenium-search",
+  "version": "0.1.0",
+  "description": "Agent Search Engine - Indexes agents, MCP servers, tools, and resources",
+  "private": true,
+  "type": "module",
+  "workspaces": [
+    "src/*"
+  ],
+  "scripts": {
+    "build": "npm run build --workspaces --if-present",
+    "test": "npm run test --workspaces --if-present",
+    "lint": "eslint src/",
+    "typecheck": "tsc --noEmit",
+    "dev": "docker compose -f infra/docker/docker-compose.dev.yml up",
+    "infra:up": "docker compose -f infra/docker/docker-compose.yml up -d",
+    "infra:down": "docker compose -f infra/docker/docker-compose.yml down",
+    "db:migrate": "node scripts/migrate.js",
+    "db:seed": "node scripts/seed.js"
+  },
+  "keywords": [
+    "agents",
+    "search",
+    "mcp",
+    "a2a",
+    "agenium"
+  ],
+  "author": "Agenium Team",
+  "license": "MIT",
+  "engines": {
+    "node": ">=22.0.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "eslint": "^9.0.0",
+    "typescript": "^5.5.0"
+  }
+}

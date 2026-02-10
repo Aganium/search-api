@@ -1,0 +1,418 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://agenium-search.io/schemas/events.json",
+  "title": "Event Schemas",
+  "description": "NATS event payload schemas for Agenium Search",
+  "definitions": {
+    "EventEnvelope": {
+      "type": "object",
+      "required": ["event_id", "timestamp", "source_service", "trace_id", "version", "payload"],
+      "properties": {
+        "event_id": {
+          "type": "string",
+          "format": "uuid",
+          "description": "UUIDv7 event identifier"
+        },
+        "timestamp": {
+          "type": "string",
+          "format": "date-time",
+          "description": "ISO 8601 UTC timestamp"
+        },
+        "source_service": {
+          "type": "string",
+          "description": "Service that emitted the event"
+        },
+        "trace_id": {
+          "type": "string",
+          "description": "OpenTelemetry trace ID"
+        },
+        "version": {
+          "type": "string",
+          "pattern": "^\\d+\\.\\d+\\.\\d+$",
+          "description": "Schema version (semver)"
+        },
+        "payload": {
+          "type": "object",
+          "description": "Event-specific payload"
+        }
+      }
+    },
+    "DnsAgentDiscovered": {
+      "allOf": [
+        { "$ref": "#/definitions/EventEnvelope" },
+        {
+          "properties": {
+            "payload": {
+              "type": "object",
+              "required": ["agent_uri", "dns_record", "discovered_at", "dns_source"],
+              "properties": {
+                "agent_uri": {
+                  "type": "string",
+                  "pattern": "^agent://[a-zA-Z0-9.-]+$"
+                },
+                "dns_record": {
+                  "type": "object",
+                  "required": ["type", "value"],
+                  "properties": {
+                    "type": { "type": "string" },
+                    "value": { "type": "string" }
+                  }
+                },
+                "discovered_at": {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                "dns_source": {
+                  "type": "string",
+                  "description": "DNS server IP"
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    "AgentProbeRequested": {
+      "allOf": [
+        { "$ref": "#/definitions/EventEnvelope" },
+        {
+          "properties": {
+            "payload": {
+              "type": "object",
+              "required": ["agent_uri", "endpoint"],
+              "properties": {
+                "agent_uri": {
+                  "type": "string",
+                  "pattern": "^agent://[a-zA-Z0-9.-]+$"
+                },
+                "endpoint": {
+                  "type": "string",
+                  "format": "uri"
+                },
+                "public_key": {
+                  "type": "string"
+                },
+                "priority": {
+                  "type": "string",
+                  "enum": ["low", "normal", "high"],
+                  "default": "normal"
+                },
+                "retry_count": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "default": 0
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    "AgentProbeCompleted": {
+      "allOf": [
+        { "$ref": "#/definitions/EventEnvelope" },
+        {
+          "properties": {
+            "payload": {
+              "type": "object",
+              "required": ["agent_uri", "success", "probed_at"],
+              "properties": {
+                "agent_uri": {
+                  "type": "string",
+                  "pattern": "^agent://[a-zA-Z0-9.-]+$"
+                },
+                "success": {
+                  "type": "boolean"
+                },
+                "latency_ms": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "error": {
+                  "type": "string",
+                  "description": "Error message if success=false"
+                },
+                "agent_card": {
+                  "type": "object",
+                  "properties": {
+                    "name": { "type": "string" },
+                    "description": { "type": "string" },
+                    "version": { "type": "string" },
+                    "protocol_versions": {
+                      "type": "array",
+                      "items": { "type": "string" }
+                    },
+                    "capabilities": {
+                      "type": "array",
+                      "items": { "type": "string" }
+                    },
+                    "methods": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "name": { "type": "string" },
+                          "description": { "type": "string" },
+                          "input_schema": { "type": "object" },
+                          "output_schema": { "type": "object" }
+                        }
+                      }
+                    },
+                    "tags": {
+                      "type": "array",
+                      "items": { "type": "string" }
+                    }
+                  }
+                },
+                "key_verified": {
+                  "type": "boolean"
+                },
+                "probed_at": {
+                  "type": "string",
+                  "format": "date-time"
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    "McpDiscovered": {
+      "allOf": [
+        { "$ref": "#/definitions/EventEnvelope" },
+        {
+          "properties": {
+            "payload": {
+              "type": "object",
+              "required": ["mcp_endpoint", "source", "discovered_at"],
+              "properties": {
+                "mcp_endpoint": {
+                  "type": "string",
+                  "format": "uri"
+                },
+                "source": {
+                  "type": "string",
+                  "description": "Discovery source (registry, github, etc.)"
+                },
+                "registry_url": {
+                  "type": "string",
+                  "format": "uri"
+                },
+                "discovered_at": {
+                  "type": "string",
+                  "format": "date-time"
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    "ResourceDiscovered": {
+      "allOf": [
+        { "$ref": "#/definitions/EventEnvelope" },
+        {
+          "properties": {
+            "payload": {
+              "type": "object",
+              "required": ["resource_type", "source_url", "discovered_via", "discovered_at"],
+              "properties": {
+                "resource_type": {
+                  "type": "string",
+                  "enum": ["openapi_spec", "graphql_schema", "prompt_pack", "workflow", "repo", "package", "dataset"]
+                },
+                "source_url": {
+                  "type": "string",
+                  "format": "uri"
+                },
+                "discovered_via": {
+                  "type": "string",
+                  "description": "Discovery method (github, registry, sitemap, etc.)"
+                },
+                "metadata": {
+                  "type": "object",
+                  "description": "Source-specific metadata"
+                },
+                "discovered_at": {
+                  "type": "string",
+                  "format": "date-time"
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    "DocNormalized": {
+      "allOf": [
+        { "$ref": "#/definitions/EventEnvelope" },
+        {
+          "properties": {
+            "payload": {
+              "type": "object",
+              "required": ["document", "action"],
+              "properties": {
+                "document": {
+                  "$ref": "document.json"
+                },
+                "action": {
+                  "type": "string",
+                  "enum": ["insert", "upsert", "update", "delete"]
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    "DocIndexRequested": {
+      "allOf": [
+        { "$ref": "#/definitions/EventEnvelope" },
+        {
+          "properties": {
+            "payload": {
+              "type": "object",
+              "required": ["scope"],
+              "properties": {
+                "scope": {
+                  "type": "string",
+                  "enum": ["full", "type", "ids"]
+                },
+                "type": {
+                  "type": "string",
+                  "description": "Document type for scope=type"
+                },
+                "ids": {
+                  "type": "array",
+                  "items": { "type": "string" },
+                  "description": "Document IDs for scope=ids"
+                },
+                "force": {
+                  "type": "boolean",
+                  "default": false,
+                  "description": "Re-probe before indexing"
+                },
+                "requested_by": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    "SignalsUpdated": {
+      "allOf": [
+        { "$ref": "#/definitions/EventEnvelope" },
+        {
+          "properties": {
+            "payload": {
+              "type": "object",
+              "required": ["doc_id", "signals", "collected_at"],
+              "properties": {
+                "doc_id": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "agent_uri": {
+                  "type": "string",
+                  "pattern": "^agent://[a-zA-Z0-9.-]+$"
+                },
+                "signals": {
+                  "type": "object",
+                  "properties": {
+                    "health": {
+                      "type": "string",
+                      "enum": ["healthy", "degraded", "unhealthy", "unknown"]
+                    },
+                    "latency_p95": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "error_rate_24h": {
+                      "type": "number",
+                      "minimum": 0,
+                      "maximum": 1
+                    },
+                    "trust_score": {
+                      "type": "number",
+                      "minimum": 0,
+                      "maximum": 1
+                    },
+                    "popularity_score": {
+                      "type": "number",
+                      "minimum": 0,
+                      "maximum": 1
+                    }
+                  }
+                },
+                "collected_at": {
+                  "type": "string",
+                  "format": "date-time"
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    "AdminQuarantineAdded": {
+      "allOf": [
+        { "$ref": "#/definitions/EventEnvelope" },
+        {
+          "properties": {
+            "payload": {
+              "type": "object",
+              "required": ["agent_uri", "reason", "quarantined_by"],
+              "properties": {
+                "agent_uri": {
+                  "type": "string",
+                  "pattern": "^agent://[a-zA-Z0-9.-]+$"
+                },
+                "reason": {
+                  "type": "string",
+                  "enum": ["key_mismatch", "malicious", "spam", "policy_violation", "manual"]
+                },
+                "details": {
+                  "type": "string"
+                },
+                "quarantined_by": {
+                  "type": "string"
+                },
+                "expires_at": {
+                  "type": ["string", "null"],
+                  "format": "date-time"
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    "AdminQuarantineRemoved": {
+      "allOf": [
+        { "$ref": "#/definitions/EventEnvelope" },
+        {
+          "properties": {
+            "payload": {
+              "type": "object",
+              "required": ["agent_uri", "lifted_by"],
+              "properties": {
+                "agent_uri": {
+                  "type": "string",
+                  "pattern": "^agent://[a-zA-Z0-9.-]+$"
+                },
+                "lifted_by": {
+                  "type": "string"
+                },
+                "reason": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      ]
+    }
+  }
+}

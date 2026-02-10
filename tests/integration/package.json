@@ -8,7 +8,9 @@
     "test:phase3": "node pipeline.test.js",
     "test:phase4": "node phase4.test.js",
     "test:phase5": "node phase5.test.js",
-    "test:all": "node pipeline.test.js && node phase4.test.js && node phase5.test.js"
+    "test:phase6": "node phase6.test.js",
+    "test:all": "node pipeline.test.js && node phase4.test.js && node phase5.test.js && node phase6.test.js",
+    "bench": "node ../../scripts/bench-search.js"
   },
   "dependencies": {
     "nats": "^2.19.0",

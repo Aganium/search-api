@@ -2,23 +2,27 @@
  * Search API Service - Phase 6
  * 
  * Production-quality search with:
- * - Deterministic ranking
+ * - Deterministic ranking with configurable weights
  * - Synonym expansion
  * - Capability normalization
  * - Redis caching
- * - Spam/abuse controls
+ * - Spam/abuse controls with quarantine enforcement
+ * - Trust gating
+ * - Debug mode with score breakdowns
  */
 
 import express from 'express';
 import pg from 'pg';
 import { createClient } from 'redis';
 import { Client } from '@opensearch-project/opensearch';
-import { Registry, Counter, Histogram, collectDefaultMetrics } from 'prom-client';
+import { Registry, Counter, Histogram, Gauge, collectDefaultMetrics } from 'prom-client';
 
 // Import modules
 import { rankResults, calculateFinalScore, WEIGHTS } from './ranker.js';
 import { buildEnhancedQuery, processFilters, sanitizeQuery, normalizeCapability } from './query-processor.js';
 import { initCache, generateCacheKey, getCached, setCached, getCacheStats } from './cache.js';
+import { getActiveQuarantines, addQuarantine, liftQuarantine, logAuditEvent, getAuditLog, QUARANTINE_REASONS } from './quarantine.js';
+import { validateDocument, detectSpam, LIMITS } from './content-sanity.js';
 
 // ============================================
 // Configuration
@@ -40,6 +44,9 @@ const config = {
   redisUrl: process.env.REDIS_URL || 'redis://redis:6379',
   opensearchUrl: process.env.OPENSEARCH_URL || 'http://opensearch:9200',
   opensearchIndex: process.env.OPENSEARCH_INDEX || 'agenium_documents',
+  
+  // Admin token for protected endpoints
+  adminToken: process.env.ADMIN_TOKEN || 'dev_admin_token',
 };
 
 // ============================================
@@ -52,7 +59,7 @@ collectDefaultMetrics({ register: registry });
 const searchRequestsTotal = new Counter({
   name: 'search_requests_total',
   help: 'Total search requests',
-  labelNames: ['status'],
+  labelNames: ['status', 'endpoint'],
   registers: [registry],
 });
 
@@ -88,6 +95,24 @@ const searchCursorErrorsTotal = new Counter({
   registers: [registry],
 });
 
+const quarantinedExcludedTotal = new Counter({
+  name: 'quarantined_excluded_total',
+  help: 'Total quarantined documents excluded from results',
+  registers: [registry],
+});
+
+const trustGatedTotal = new Counter({
+  name: 'trust_gated_total',
+  help: 'Total documents excluded by trust gate',
+  registers: [registry],
+});
+
+const activeQuarantinesGauge = new Gauge({
+  name: 'active_quarantines',
+  help: 'Number of active quarantines',
+  registers: [registry],
+});
+
 // ============================================
 // Database Connections
 // ============================================
@@ -100,6 +125,18 @@ redis.on('error', (err) => console.error('[search-api] Redis error:', err));
 const opensearch = new Client({
   node: config.opensearchUrl,
 });
+
+// ============================================
+// Auth Middleware
+// ============================================
+
+function isAdmin(req) {
+  const authHeader = req.headers.authorization;
+  if (!authHeader) return false;
+  
+  const token = authHeader.replace('Bearer ', '');
+  return token === config.adminToken;
+}
 
 // ============================================
 // Search Implementation
@@ -118,21 +155,30 @@ async function searchDocuments(query, options = {}) {
     debug = false,
     noCache = false,
     expandSynonyms = true,
+    includeQuarantined = false, // Admin only
   } = options;
   
   const startTime = Date.now();
   
-  // Generate cache key
-  const cacheKey = generateCacheKey(query, options, cursor);
+  // Generate cache key (exclude admin-only options)
+  const cacheKey = generateCacheKey(query, { type, tags, capability, health, minTrust, limit, sortBy }, cursor);
   
-  // Check cache (unless no_cache=1)
-  if (!noCache && !debug) {
+  // Check cache (unless no_cache=1 or debug)
+  if (!noCache && !debug && !includeQuarantined) {
     const cached = await getCached(cacheKey);
     if (cached) {
       searchCacheHitsTotal.inc();
       return { ...cached, cached: true };
     }
     searchCacheMissesTotal.inc();
+  }
+  
+  // Get active quarantines for filtering
+  let quarantinedUris = new Set();
+  if (!includeQuarantined) {
+    const quarantines = await getActiveQuarantines(pool);
+    quarantinedUris = new Set(quarantines.map(q => q.agent_uri));
+    activeQuarantinesGauge.set(quarantinedUris.size);
   }
   
   // Process query with synonyms
@@ -144,6 +190,7 @@ async function searchDocuments(query, options = {}) {
   // Build OpenSearch query
   const must = [];
   const filter = [];
+  const mustNot = [];
   
   if (query && query.trim()) {
     must.push(enhancedQuery);
@@ -180,12 +227,14 @@ async function searchDocuments(query, options = {}) {
     filter.push({ term: { 'signals.health': health } });
   }
   
-  // Trust gate: exclude quarantined and zero-trust
-  if (minTrust !== null) {
-    filter.push({ range: { 'signals.trust_score': { gte: minTrust } } });
-  } else {
-    // Default: exclude trust_score = 0 (quarantined)
-    filter.push({ range: { 'signals.trust_score': { gt: 0 } } });
+  // Trust gate: exclude trust_score < 0.2 by default (hard exclusion)
+  const effectiveMinTrust = minTrust !== null ? minTrust : 0.2;
+  filter.push({ range: { 'signals.trust_score': { gte: effectiveMinTrust } } });
+  
+  // Quarantine exclusion (done in post-processing for URI-based checks)
+  // Also add must_not for quarantined flag if indexed
+  if (!includeQuarantined) {
+    mustNot.push({ term: { quarantined: true } });
   }
   
   // Build sort (initial sort before re-ranking)
@@ -195,18 +244,21 @@ async function searchDocuments(query, options = {}) {
       sort = [
         { 'signals.trust_score': { order: 'desc', missing: '_last' } },
         { _score: { order: 'desc' } },
+        { id: { order: 'asc' } }, // Tie-breaker for cursor stability
       ];
       break;
     case 'latency':
       sort = [
         { 'signals.latency_p95': { order: 'asc', missing: '_last' } },
         { _score: { order: 'desc' } },
+        { id: { order: 'asc' } },
       ];
       break;
     case 'updated':
       sort = [
         { updated_at: { order: 'desc' } },
         { _score: { order: 'desc' } },
+        { id: { order: 'asc' } },
       ];
       break;
     default:
@@ -214,6 +266,7 @@ async function searchDocuments(query, options = {}) {
         { _score: { order: 'desc' } },
         { 'signals.trust_score': { order: 'desc', missing: '_last' } },
         { updated_at: { order: 'desc' } },
+        { id: { order: 'asc' } }, // Tie-breaker for cursor stability
       ];
   }
   
@@ -223,6 +276,7 @@ async function searchDocuments(query, options = {}) {
       bool: {
         must,
         filter,
+        must_not: mustNot.length > 0 ? mustNot : undefined,
       },
     },
     sort,
@@ -246,9 +300,9 @@ async function searchDocuments(query, options = {}) {
     body: searchBody,
   });
   
-  // Format results
+  // Format results and apply quarantine filter
   const hits = response.body.hits.hits;
-  const rawResults = hits.map(hit => {
+  let rawResults = hits.map(hit => {
     const doc = hit._source;
     return {
       id: doc.id,
@@ -266,19 +320,44 @@ async function searchDocuments(query, options = {}) {
       created_at: doc.created_at,
       score: hit._score,
       _sort: hit.sort,
+      _agent_uri: doc.agent?.uri || null, // For quarantine check
     };
   });
+  
+  // Post-filter: exclude quarantined URIs
+  if (!includeQuarantined && quarantinedUris.size > 0) {
+    const beforeCount = rawResults.length;
+    rawResults = rawResults.filter(r => {
+      if (r._agent_uri && quarantinedUris.has(r._agent_uri)) {
+        quarantinedExcludedTotal.inc();
+        return false;
+      }
+      return true;
+    });
+    const excluded = beforeCount - rawResults.length;
+    if (excluded > 0 && debug) {
+      console.log(`[search-api] Excluded ${excluded} quarantined results`);
+    }
+  }
   
   // Apply ranking (re-rank with deterministic scoring)
   const rankedResults = rankResults(rawResults, debug);
   
+  // Count trust-gated results
+  const trustGated = rawResults.length - rankedResults.length;
+  if (trustGated > 0) {
+    trustGatedTotal.inc({ count: trustGated });
+  }
+  
   // Limit to requested size
   const finalResults = rankedResults.slice(0, limit);
   
-  // Generate next cursor
+  // Generate next cursor (use sort values from the last result for stability)
   let nextCursor = null;
   if (finalResults.length === limit && rawResults.length > limit) {
-    const lastHit = hits[hits.length - 1];
+    // Find the original hit that matches the last result
+    const lastResult = finalResults[finalResults.length - 1];
+    const lastHit = hits.find(h => h._source.id === lastResult.id);
     if (lastHit?.sort) {
       nextCursor = Buffer.from(JSON.stringify(lastHit.sort)).toString('base64');
     }
@@ -309,11 +388,12 @@ async function searchDocuments(query, options = {}) {
     next_cursor: nextCursor,
     latency_ms: latency,
     query_info: debug ? queryInfo : undefined,
-    filters_applied: debug ? processedFilters : undefined,
+    filters_applied: debug ? { ...processedFilters, effectiveMinTrust } : undefined,
+    trust_gated: debug ? trustGated : undefined,
   };
   
-  // Cache result (unless debug mode)
-  if (!debug && !noCache) {
+  // Cache result (unless debug mode or admin override)
+  if (!debug && !noCache && !includeQuarantined) {
     await setCached(cacheKey, result, 15);
   }
   
@@ -357,6 +437,11 @@ async function getStats() {
     SELECT MAX(indexed_at) as last_indexed FROM documents
   `);
   
+  // Quarantine stats
+  const quarantineResult = await pool.query(`
+    SELECT COUNT(*) as active FROM quarantines WHERE lifted = false AND (expires_at IS NULL OR expires_at > NOW())
+  `);
+  
   const cacheStats = await getCacheStats();
   
   return {
@@ -370,6 +455,9 @@ async function getStats() {
     postgres: {
       by_type: pgTypeCounts,
       last_indexed: lastIndexedResult.rows[0]?.last_indexed,
+    },
+    quarantines: {
+      active: parseInt(quarantineResult.rows[0]?.active || 0),
     },
     cache: cacheStats,
     timestamp: new Date().toISOString(),
@@ -409,6 +497,12 @@ async function searchWithFacets(query, options = {}) {
   // Get facet counts for the query
   const { query: enhancedQuery } = await buildEnhancedQuery(query, { expandSynonyms: true });
   
+  // Build filters matching the search
+  const filter = [{ range: { 'signals.trust_score': { gte: options.minTrust || 0.2 } } }];
+  if (!options.includeQuarantined) {
+    filter.push({ term: { quarantined: false } });
+  }
+  
   const facetResponse = await opensearch.search({
     index: config.opensearchIndex,
     body: {
@@ -416,12 +510,10 @@ async function searchWithFacets(query, options = {}) {
       query: query ? {
         bool: {
           must: [enhancedQuery],
-          filter: [{ range: { 'signals.trust_score': { gt: 0 } } }],
+          filter,
         },
       } : {
-        bool: {
-          filter: [{ range: { 'signals.trust_score': { gt: 0 } } }],
-        },
+        bool: { filter },
       },
       aggs: {
         by_type: { terms: { field: 'type', size: 20 } },
@@ -457,6 +549,9 @@ async function searchWithFacets(query, options = {}) {
 const app = express();
 app.use(express.json());
 
+// Trust proxy for rate limiting behind nginx
+app.set('trust proxy', 1);
+
 app.get('/health', (req, res) => {
   res.json({
     status: 'ok',
@@ -484,7 +579,10 @@ app.get('/metrics', async (req, res) => {
 // Main search endpoint
 app.get('/search', async (req, res) => {
   try {
-    const { q, type, tags, capability, health, min_trust, limit, cursor, sort, debug, no_cache } = req.query;
+    const { q, type, tags, capability, health, min_trust, limit, cursor, sort, debug, no_cache, include_quarantined } = req.query;
+    
+    // include_quarantined requires admin
+    const adminOverride = include_quarantined === '1' && isAdmin(req);
     
     const results = await searchDocuments(q, {
       type: type || null,
@@ -497,13 +595,14 @@ app.get('/search', async (req, res) => {
       sortBy: sort || 'relevance',
       debug: debug === '1' || debug === 'true',
       noCache: no_cache === '1' || no_cache === 'true',
+      includeQuarantined: adminOverride,
     });
     
-    searchRequestsTotal.inc({ status: 'success' });
+    searchRequestsTotal.inc({ status: 'success', endpoint: 'search' });
     res.json(results);
   } catch (err) {
     console.error('[search-api] Search error:', err);
-    searchRequestsTotal.inc({ status: 'error' });
+    searchRequestsTotal.inc({ status: 'error', endpoint: 'search' });
     searchErrorsTotal.inc({ error_type: err.name || 'unknown' });
     res.status(500).json({ error: 'Search failed', message: err.message });
   }
@@ -512,7 +611,9 @@ app.get('/search', async (req, res) => {
 // Faceted search
 app.get('/search/faceted', async (req, res) => {
   try {
-    const { q, type, tags, capability, health, min_trust, limit, cursor, sort, debug, no_cache } = req.query;
+    const { q, type, tags, capability, health, min_trust, limit, cursor, sort, debug, no_cache, include_quarantined } = req.query;
+    
+    const adminOverride = include_quarantined === '1' && isAdmin(req);
     
     const results = await searchWithFacets(q, {
       type: type || null,
@@ -525,13 +626,14 @@ app.get('/search/faceted', async (req, res) => {
       sortBy: sort || 'relevance',
       debug: debug === '1' || debug === 'true',
       noCache: no_cache === '1' || no_cache === 'true',
+      includeQuarantined: adminOverride,
     });
     
-    searchRequestsTotal.inc({ status: 'success' });
+    searchRequestsTotal.inc({ status: 'success', endpoint: 'faceted' });
     res.json(results);
   } catch (err) {
     console.error('[search-api] Faceted search error:', err);
-    searchRequestsTotal.inc({ status: 'error' });
+    searchRequestsTotal.inc({ status: 'error', endpoint: 'faceted' });
     searchErrorsTotal.inc({ error_type: err.name || 'unknown' });
     res.status(500).json({ error: 'Search failed', message: err.message });
   }
@@ -581,7 +683,7 @@ app.get('/ranking/weights', (req, res) => {
   res.json({
     weights: WEIGHTS,
     description: {
-      text: 'OpenSearch BM25 relevance score (normalized)',
+      text: 'OpenSearch BM25 relevance score (normalized 0-1)',
       freshness: 'Exponential decay by updated_at (1 week half-life)',
       popularity: 'Stars/downloads (log scale) or 0.3 baseline',
       quality: 'Trust + Health + Reliability + Latency (agents) or Completeness (others)',
@@ -590,6 +692,11 @@ app.get('/ranking/weights', (req, res) => {
       quality_boost_max: '+15% if text weak but quality high',
       quality_penalty_max: '-30% if text strong but quality low',
     },
+    trust_gate: {
+      hard_exclusion: 'trust_score < 0.2',
+      quarantine: 'agent_uri in quarantines table',
+    },
+    formula: 'FinalScore = text*Wt + freshness*Wf + popularity*Wp + quality*Wq',
   });
 });
 
@@ -602,6 +709,102 @@ app.get('/capabilities/normalize', async (req, res) => {
     }
     const normalized = await normalizeCapability(term, true);
     res.json(normalized);
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// Content validation endpoint (for testing)
+app.post('/validate', (req, res) => {
+  const result = validateDocument(req.body);
+  const spam = detectSpam(req.body);
+  res.json({ ...result, spam });
+});
+
+// Content limits info
+app.get('/limits', (req, res) => {
+  res.json(LIMITS);
+});
+
+// ============================================
+// Admin Endpoints (require admin token)
+// ============================================
+
+// Quarantine management
+app.get('/admin/quarantines', async (req, res) => {
+  if (!isAdmin(req)) {
+    return res.status(401).json({ error: 'Unauthorized' });
+  }
+  
+  try {
+    const quarantines = await getActiveQuarantines(pool);
+    res.json({ quarantines });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.post('/admin/quarantines', async (req, res) => {
+  if (!isAdmin(req)) {
+    return res.status(401).json({ error: 'Unauthorized' });
+  }
+  
+  try {
+    const { agent_uri, doc_id, reason, details } = req.body;
+    if (!agent_uri || !reason) {
+      return res.status(400).json({ error: 'agent_uri and reason required' });
+    }
+    
+    const result = await addQuarantine(pool, {
+      agentUri: agent_uri,
+      docId: doc_id,
+      reason,
+      details,
+      quarantinedBy: 'admin',
+    });
+    
+    res.json({ success: true, id: result.id });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.delete('/admin/quarantines/:agentUri', async (req, res) => {
+  if (!isAdmin(req)) {
+    return res.status(401).json({ error: 'Unauthorized' });
+  }
+  
+  try {
+    const { agentUri } = req.params;
+    const result = await liftQuarantine(pool, {
+      agentUri,
+      liftedBy: 'admin',
+    });
+    
+    if (!result) {
+      return res.status(404).json({ error: 'Quarantine not found or already lifted' });
+    }
+    
+    res.json({ success: true });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// Audit log
+app.get('/admin/audit', async (req, res) => {
+  if (!isAdmin(req)) {
+    return res.status(401).json({ error: 'Unauthorized' });
+  }
+  
+  try {
+    const { action, actor, limit } = req.query;
+    const entries = await getAuditLog(pool, {
+      action,
+      actor,
+      limit: parseInt(limit) || 50,
+    });
+    res.json({ entries });
   } catch (err) {
     res.status(500).json({ error: err.message });
   }

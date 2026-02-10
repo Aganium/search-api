@@ -1,0 +1,431 @@
+# Agenium Search - Development Docker Compose
+# All services boot healthy with stubs + full observability
+
+services:
+  # ============================================
+  # INFRASTRUCTURE
+  # ============================================
+  
+  postgres:
+    image: postgres:16-alpine
+    container_name: agenium-postgres
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-agenium}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-agenium_dev}
+      POSTGRES_DB: ${POSTGRES_DB:-agenium_search}
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-agenium} -d ${POSTGRES_DB:-agenium_search}"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    networks:
+      - agenium
+
+  redis:
+    image: redis:7-alpine
+    container_name: agenium-redis
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    networks:
+      - agenium
+
+  nats:
+    image: nats:2.10-alpine
+    container_name: agenium-nats
+    ports:
+      - "4222:4222"
+      - "8222:8222"
+    command: ["--jetstream", "--http_port", "8222"]
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://localhost:8222/healthz"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    networks:
+      - agenium
+
+  opensearch:
+    image: opensearchproject/opensearch:2.11.1
+    container_name: agenium-opensearch
+    environment:
+      - discovery.type=single-node
+      - bootstrap.memory_lock=true
+      - "OPENSEARCH_JAVA_OPTS=-Xms512m -Xmx512m"
+      - DISABLE_SECURITY_PLUGIN=true
+    ulimits:
+      memlock:
+        soft: -1
+        hard: -1
+      nofile:
+        soft: 65536
+        hard: 65536
+    ports:
+      - "9200:9200"
+      - "9600:9600"
+    volumes:
+      - opensearch_data:/usr/share/opensearch/data
+    healthcheck:
+      test: ["CMD-SHELL", "curl -s http://localhost:9200/_cluster/health | grep -E '(green|yellow)'"]
+      interval: 10s
+      timeout: 5s
+      retries: 20
+      start_period: 30s
+    networks:
+      - agenium
+
+  # ============================================
+  # INIT CONTAINERS
+  # ============================================
+
+  migrations:
+    image: postgres:16-alpine
+    container_name: agenium-migrations
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      POSTGRES_HOST: postgres
+      POSTGRES_PORT: 5432
+      POSTGRES_USER: ${POSTGRES_USER:-agenium}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-agenium_dev}
+      POSTGRES_DB: ${POSTGRES_DB:-agenium_search}
+    volumes:
+      - ../../migrations:/migrations:ro
+      - ../../scripts/run-migrations.sh:/run-migrations.sh:ro
+    entrypoint: ["/bin/sh", "/run-migrations.sh"]
+    networks:
+      - agenium
+
+  opensearch-init:
+    image: curlimages/curl:latest
+    container_name: agenium-opensearch-init
+    depends_on:
+      opensearch:
+        condition: service_healthy
+    environment:
+      OPENSEARCH_URL: http://opensearch:9200
+      OPENSEARCH_INDEX: ${OPENSEARCH_INDEX:-agenium_documents}
+    volumes:
+      - ../../scripts/opensearch-init.sh:/opensearch-init.sh:ro
+    entrypoint: ["/bin/sh", "/opensearch-init.sh"]
+    networks:
+      - agenium
+
+  # ============================================
+  # OBSERVABILITY
+  # ============================================
+
+  otel-collector:
+    image: otel/opentelemetry-collector-contrib:0.91.0
+    container_name: agenium-otel-collector
+    command: ["--config=/etc/otel/config.yaml"]
+    ports:
+      - "4317:4317"   # OTLP gRPC
+      - "4318:4318"   # OTLP HTTP
+      - "8888:8888"   # Metrics
+      - "8889:8889"   # Prometheus exporter
+    volumes:
+      - ./otel/otel-collector-config.yaml:/etc/otel/config.yaml:ro
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://localhost:13133/"]
+      interval: 10s
+      timeout: 3s
+      retries: 10
+    networks:
+      - agenium
+
+  prometheus:
+    image: prom/prometheus:v2.48.0
+    container_name: agenium-prometheus
+    ports:
+      - "9090:9090"
+    volumes:
+      - ./prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus_data:/prometheus
+    command:
+      - '--config.file=/etc/prometheus/prometheus.yml'
+      - '--storage.tsdb.path=/prometheus'
+      - '--web.enable-lifecycle'
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://localhost:9090/-/healthy"]
+      interval: 10s
+      timeout: 3s
+      retries: 10
+    networks:
+      - agenium
+
+  grafana:
+    image: grafana/grafana:10.2.2
+    container_name: agenium-grafana
+    ports:
+      - "3000:3000"
+    environment:
+      - GF_SECURITY_ADMIN_USER=admin
+      - GF_SECURITY_ADMIN_PASSWORD=admin
+      - GF_USERS_ALLOW_SIGN_UP=false
+    volumes:
+      - grafana_data:/var/lib/grafana
+      - ./grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./grafana/dashboards:/var/lib/grafana/dashboards:ro
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://localhost:3000/api/health"]
+      interval: 10s
+      timeout: 3s
+      retries: 10
+    depends_on:
+      prometheus:
+        condition: service_healthy
+    networks:
+      - agenium
+
+  # ============================================
+  # APPLICATION SERVICES (STUBS)
+  # ============================================
+
+  search-api:
+    build:
+      context: ../..
+      dockerfile: infra/docker/Dockerfile.stub
+    container_name: agenium-search-api
+    environment:
+      SERVICE_NAME: search-api
+      SERVICE_VERSION: ${SERVICE_VERSION:-0.1.0}
+      PORT: 8080
+    ports:
+      - "8080:8080"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      opensearch:
+        condition: service_healthy
+      migrations:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://localhost:8080/health"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+    networks:
+      - agenium
+
+  scheduler:
+    build:
+      context: ../..
+      dockerfile: infra/docker/Dockerfile.stub
+    container_name: agenium-scheduler
+    environment:
+      SERVICE_NAME: scheduler
+      SERVICE_VERSION: ${SERVICE_VERSION:-0.1.0}
+      PORT: 8081
+    ports:
+      - "8081:8081"
+    depends_on:
+      nats:
+        condition: service_healthy
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://localhost:8081/health"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+    networks:
+      - agenium
+
+  dns-crawler:
+    build:
+      context: ../..
+      dockerfile: infra/docker/Dockerfile.stub
+    container_name: agenium-dns-crawler
+    environment:
+      SERVICE_NAME: dns-crawler
+      SERVICE_VERSION: ${SERVICE_VERSION:-0.1.0}
+      PORT: 8082
+    ports:
+      - "8082:8082"
+    depends_on:
+      nats:
+        condition: service_healthy
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://localhost:8082/health"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+    networks:
+      - agenium
+
+  agent-prober:
+    build:
+      context: ../..
+      dockerfile: infra/docker/Dockerfile.stub
+    container_name: agenium-agent-prober
+    environment:
+      SERVICE_NAME: agent-prober
+      SERVICE_VERSION: ${SERVICE_VERSION:-0.1.0}
+      PORT: 8083
+    ports:
+      - "8083:8083"
+    depends_on:
+      nats:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://localhost:8083/health"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+    networks:
+      - agenium
+
+  normalizer:
+    build:
+      context: ../..
+      dockerfile: infra/docker/Dockerfile.stub
+    container_name: agenium-normalizer
+    environment:
+      SERVICE_NAME: normalizer
+      SERVICE_VERSION: ${SERVICE_VERSION:-0.1.0}
+      PORT: 8084
+    ports:
+      - "8084:8084"
+    depends_on:
+      nats:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://localhost:8084/health"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+    networks:
+      - agenium
+
+  indexer:
+    build:
+      context: ../..
+      dockerfile: infra/docker/Dockerfile.stub
+    container_name: agenium-indexer
+    environment:
+      SERVICE_NAME: indexer
+      SERVICE_VERSION: ${SERVICE_VERSION:-0.1.0}
+      PORT: 8085
+    ports:
+      - "8085:8085"
+    depends_on:
+      nats:
+        condition: service_healthy
+      postgres:
+        condition: service_healthy
+      opensearch:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://localhost:8085/health"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+    networks:
+      - agenium
+
+  signals-collector:
+    build:
+      context: ../..
+      dockerfile: infra/docker/Dockerfile.stub
+    container_name: agenium-signals-collector
+    environment:
+      SERVICE_NAME: signals-collector
+      SERVICE_VERSION: ${SERVICE_VERSION:-0.1.0}
+      PORT: 8086
+    ports:
+      - "8086:8086"
+    depends_on:
+      nats:
+        condition: service_healthy
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://localhost:8086/health"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+    networks:
+      - agenium
+
+  mcp-crawler:
+    build:
+      context: ../..
+      dockerfile: infra/docker/Dockerfile.stub
+    container_name: agenium-mcp-crawler
+    environment:
+      SERVICE_NAME: mcp-crawler
+      SERVICE_VERSION: ${SERVICE_VERSION:-0.1.0}
+      PORT: 8087
+    ports:
+      - "8087:8087"
+    depends_on:
+      nats:
+        condition: service_healthy
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://localhost:8087/health"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+    networks:
+      - agenium
+
+  resource-crawler:
+    build:
+      context: ../..
+      dockerfile: infra/docker/Dockerfile.stub
+    container_name: agenium-resource-crawler
+    environment:
+      SERVICE_NAME: resource-crawler
+      SERVICE_VERSION: ${SERVICE_VERSION:-0.1.0}
+      PORT: 8088
+    ports:
+      - "8088:8088"
+    depends_on:
+      nats:
+        condition: service_healthy
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://localhost:8088/health"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+    networks:
+      - agenium
+
+# ============================================
+# VOLUMES
+# ============================================
+
+volumes:
+  postgres_data:
+  redis_data:
+  opensearch_data:
+  prometheus_data:
+  grafana_data:
+
+# ============================================
+# NETWORKS
+# ============================================
+
+networks:
+  agenium:
+    driver: bridge

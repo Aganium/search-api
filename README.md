@@ -57,18 +57,44 @@ A microservice system that indexes and enables search for:
 - **Internal:** mTLS for all service-to-service
 - **Network:** Kubernetes NetworkPolicy ready
 
-## Quick Start
+## Quick Start (Local Dev - Phase 2)
 
 ```bash
-# Start infrastructure
-npm run infra:up
+# 1. Copy environment file
+cp .env.example .env
 
-# Run migrations
-npm run db:migrate
+# 2. Start all services
+make dev-up
 
-# Start development
-npm run dev
+# 3. Verify everything is healthy
+make dev-health
+
+# 4. (Optional) View logs
+make dev-logs
+
+# 5. Stop when done
+make dev-down
 ```
+
+### Service URLs
+
+| Service | URL |
+|---------|-----|
+| search-api | http://localhost:8080 |
+| scheduler | http://localhost:8081 |
+| dns-crawler | http://localhost:8082 |
+| agent-prober | http://localhost:8083 |
+| normalizer | http://localhost:8084 |
+| indexer | http://localhost:8085 |
+| signals-collector | http://localhost:8086 |
+| mcp-crawler | http://localhost:8087 |
+| resource-crawler | http://localhost:8088 |
+| PostgreSQL | localhost:5432 |
+| Redis | localhost:6379 |
+| NATS | localhost:4222 |
+| OpenSearch | http://localhost:9200 |
+| Prometheus | http://localhost:9090 |
+| Grafana | http://localhost:3000 (admin/admin) |
 
 ## Documentation
 
@@ -112,7 +138,7 @@ agenium-search/
 ## Development Status
 
 - [x] Phase 1: Contracts, Schemas, Service Interfaces
-- [ ] Phase 2: Infrastructure (Docker, NATS, PG, OpenSearch)
+- [x] Phase 2: Infrastructure (Docker, NATS, PG, OpenSearch, Observability)
 - [ ] Phase 3: Core Services (dns-crawler, normalizer, indexer)
 - [ ] Phase 4: Search API
 - [ ] Phase 5: Agent Prober + Agenium Integration
@@ -120,7 +146,7 @@ agenium-search/
 - [ ] Phase 7: Resource Crawler
 - [ ] Phase 8: Signals Collector
 - [ ] Phase 9: Scheduler
-- [ ] Phase 10: Observability + Production Hardening
+- [ ] Phase 10: Production Hardening
 
 ## License
 

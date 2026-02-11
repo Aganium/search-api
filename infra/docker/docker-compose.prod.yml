@@ -107,44 +107,6 @@ services:
       - agenium
 
   # ============================================
-  # INIT CONTAINERS (run once)
-  # ============================================
-
-  migrations:
-    image: postgres:16-alpine
-    container_name: agenium-migrations
-    depends_on:
-      postgres:
-        condition: service_healthy
-    environment:
-      POSTGRES_HOST: postgres
-      POSTGRES_PORT: 5432
-      POSTGRES_USER: ${POSTGRES_USER:-agenium}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
-      POSTGRES_DB: ${POSTGRES_DB:-agenium_search}
-    volumes:
-      - ../../migrations:/migrations:ro
-      - ../../scripts/run-migrations.sh:/run-migrations.sh:ro
-    entrypoint: ["/bin/sh", "/run-migrations.sh"]
-    networks:
-      - agenium
-
-  opensearch-init:
-    image: curlimages/curl:latest
-    container_name: agenium-opensearch-init
-    depends_on:
-      opensearch:
-        condition: service_healthy
-    environment:
-      OPENSEARCH_URL: http://opensearch:9200
-      OPENSEARCH_INDEX: ${OPENSEARCH_INDEX:-agenium_documents}
-    volumes:
-      - ../../scripts/opensearch-init.sh:/opensearch-init.sh:ro
-    entrypoint: ["/bin/sh", "/opensearch-init.sh"]
-    networks:
-      - agenium
-
-  # ============================================
   # APPLICATION SERVICES
   # ============================================
 
@@ -173,10 +135,6 @@ services:
       OPENSEARCH_INDEX: ${OPENSEARCH_INDEX:-agenium_documents}
       JWT_SECRET: ${JWT_SECRET}
       NATS_URL: nats://nats:4222
-      BUG_SERVER_URL: ${BUG_SERVER_URL:-http://130.185.123.153:3100}
-      BUG_SERVER_TOKEN: ${BUG_SERVER_TOKEN}
-      BUG_SERVER_HMAC_SECRET: ${BUG_SERVER_HMAC_SECRET}
-      BUG_SERVER_ENABLED: ${BUG_SERVER_ENABLED:-1}
     volumes:
       - ../../src/search-api:/app
       - ../../src/shared:/shared:ro
@@ -218,10 +176,6 @@ services:
       OPENSEARCH_URL: http://opensearch:9200
       OPENSEARCH_INDEX: ${OPENSEARCH_INDEX:-agenium_documents}
       NATS_URL: nats://nats:4222
-      BUG_SERVER_URL: ${BUG_SERVER_URL:-http://130.185.123.153:3100}
-      BUG_SERVER_TOKEN: ${BUG_SERVER_TOKEN}
-      BUG_SERVER_HMAC_SECRET: ${BUG_SERVER_HMAC_SECRET}
-      BUG_SERVER_ENABLED: ${BUG_SERVER_ENABLED:-1}
     volumes:
       - ../../src/indexer:/app
       - ../../src/shared:/shared:ro
@@ -252,10 +206,6 @@ services:
       POSTGRES_USER: ${POSTGRES_USER:-agenium}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
       POSTGRES_DB: ${POSTGRES_DB:-agenium_search}
-      BUG_SERVER_URL: ${BUG_SERVER_URL:-http://130.185.123.153:3100}
-      BUG_SERVER_TOKEN: ${BUG_SERVER_TOKEN}
-      BUG_SERVER_HMAC_SECRET: ${BUG_SERVER_HMAC_SECRET}
-      BUG_SERVER_ENABLED: ${BUG_SERVER_ENABLED:-1}
     volumes:
       - ../../src/normalizer:/app
       - ../../src/shared:/shared:ro
@@ -276,25 +226,196 @@ services:
     depends_on:
       nats:
         condition: service_healthy
+      postgres:
+        condition: service_healthy
     environment:
       NODE_ENV: production
       NATS_URL: nats://nats:4222
       DNS_SYSTEM_URL: https://185.204.169.26:8443
-      DNS_SYSTEM_CERT: ${DNS_SYSTEM_CERT}
-      DNS_SYSTEM_KEY: ${DNS_SYSTEM_KEY}
-      BUG_SERVER_URL: ${BUG_SERVER_URL:-http://130.185.123.153:3100}
-      BUG_SERVER_TOKEN: ${BUG_SERVER_TOKEN}
-      BUG_SERVER_HMAC_SECRET: ${BUG_SERVER_HMAC_SECRET}
-      BUG_SERVER_ENABLED: ${BUG_SERVER_ENABLED:-1}
+      DNS_CA_PATH: /certs/ca.pem
+      DNS_CERT_PATH: /certs/search-crawler.pem
+      DNS_KEY_PATH: /certs/search-crawler-key.pem
+      POSTGRES_HOST: postgres
+      POSTGRES_PORT: 5432
+      POSTGRES_USER: ${POSTGRES_USER:-agenium}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB:-agenium_search}
     volumes:
-      - ../../src/dns-crawler:/app:ro
+      - ../../src/dns-crawler:/app
       - ../../src/shared:/shared:ro
       - ./certs:/certs:ro
-    command: ["node", "index.js"]
+      - dns_crawler_modules:/app/node_modules
+    command: ["sh", "-c", "npm install --omit=dev 2>/dev/null && node index.js"]
     deploy:
       resources:
         limits:
           memory: 128M
+    networks:
+      - agenium
+
+  # ============================================
+  # CRAWLERS (Skills & Resources)
+  # ============================================
+
+  mcp-crawler:
+    image: node:22-alpine
+    container_name: agenium-mcp-crawler
+    restart: unless-stopped
+    working_dir: /app
+    depends_on:
+      nats:
+        condition: service_healthy
+      postgres:
+        condition: service_healthy
+    environment:
+      NODE_ENV: production
+      PORT: 8087
+      NATS_URL: nats://nats:4222
+      POSTGRES_HOST: postgres
+      POSTGRES_PORT: 5432
+      POSTGRES_USER: ${POSTGRES_USER:-agenium}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB:-agenium_search}
+      MCP_SEED_FILE: /app/config/mcp_seeds.json
+      REQUEST_TIMEOUT_MS: 10000
+      MAX_RESPONSE_BYTES: 524288
+      MAX_CONCURRENCY: 10
+      CRAWL_INTERVAL_MS: 300000
+      BUG_SERVER_URL: ${BUG_SERVER_URL:-http://130.185.123.153:3100}
+      BUG_SERVER_TOKEN: ${BUG_SERVER_TOKEN}
+      BUG_SERVER_ENABLED: ${BUG_SERVER_ENABLED:-1}
+    volumes:
+      - ../../src/mcp-crawler:/app
+      - ../../config:/app/config:ro
+      - ../../src/shared:/shared:ro
+      - mcp_crawler_modules:/app/node_modules
+    command: ["sh", "-c", "npm install --omit=dev 2>/dev/null && node index.js"]
+    deploy:
+      resources:
+        limits:
+          memory: 192M
+    networks:
+      - agenium
+
+  agent-prober:
+    image: node:22-alpine
+    container_name: agenium-agent-prober
+    restart: unless-stopped
+    working_dir: /app
+    depends_on:
+      nats:
+        condition: service_healthy
+      postgres:
+        condition: service_healthy
+    environment:
+      NODE_ENV: production
+      PORT: 8083
+      NATS_URL: nats://nats:4222
+      POSTGRES_HOST: postgres
+      POSTGRES_PORT: 5432
+      POSTGRES_USER: ${POSTGRES_USER:-agenium}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB:-agenium_search}
+      MAX_CONCURRENT_PROBES: 20
+      HANDSHAKE_TIMEOUT_MS: 10000
+      REQUEST_TIMEOUT_MS: 30000
+      MAX_RESPONSE_BYTES: 262144
+      DEV_MODE: "true"
+      BUG_SERVER_URL: ${BUG_SERVER_URL:-http://130.185.123.153:3100}
+      BUG_SERVER_TOKEN: ${BUG_SERVER_TOKEN}
+      BUG_SERVER_ENABLED: ${BUG_SERVER_ENABLED:-1}
+    volumes:
+      - ../../src/agent-prober:/app
+      - ../../src/shared:/shared:ro
+      - agent_prober_modules:/app/node_modules
+    command: ["sh", "-c", "npm install --omit=dev 2>/dev/null && node index.js"]
+    deploy:
+      resources:
+        limits:
+          memory: 256M
+    networks:
+      - agenium
+
+  resource-crawler:
+    image: node:22-alpine
+    container_name: agenium-resource-crawler
+    restart: unless-stopped
+    working_dir: /app
+    depends_on:
+      nats:
+        condition: service_healthy
+      postgres:
+        condition: service_healthy
+    environment:
+      NODE_ENV: production
+      PORT: 8088
+      NATS_URL: nats://nats:4222
+      POSTGRES_HOST: postgres
+      POSTGRES_PORT: 5432
+      POSTGRES_USER: ${POSTGRES_USER:-agenium}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB:-agenium_search}
+      CONFIG_DIR: /app/config
+      REQUEST_TIMEOUT_MS: 10000
+      MAX_RESPONSE_BYTES: 524288
+      MAX_CONCURRENCY: 10
+      BUG_SERVER_URL: ${BUG_SERVER_URL:-http://130.185.123.153:3100}
+      BUG_SERVER_TOKEN: ${BUG_SERVER_TOKEN}
+      BUG_SERVER_ENABLED: ${BUG_SERVER_ENABLED:-1}
+    volumes:
+      - ../../src/resource-crawler:/app
+      - ../../config:/app/config:ro
+      - ../../src/shared:/shared:ro
+      - resource_crawler_modules:/app/node_modules
+    command: ["sh", "-c", "npm install --omit=dev 2>/dev/null && node index.js"]
+    deploy:
+      resources:
+        limits:
+          memory: 192M
+    networks:
+      - agenium
+
+  # ============================================
+  # MONITORING
+  # ============================================
+
+  prometheus:
+    image: prom/prometheus:v2.48.0
+    container_name: agenium-prometheus
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:9090:9090"
+    volumes:
+      - ./prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus_data:/prometheus
+    command:
+      - '--config.file=/etc/prometheus/prometheus.yml'
+      - '--storage.tsdb.path=/prometheus'
+      - '--storage.tsdb.retention.time=7d'
+    deploy:
+      resources:
+        limits:
+          memory: 256M
+    networks:
+      - agenium
+
+  grafana:
+    image: grafana/grafana:10.2.0
+    container_name: agenium-grafana
+    restart: unless-stopped
+    ports:
+      - "3000:3000"
+    environment:
+      GF_SECURITY_ADMIN_USER: admin
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_PASSWORD:-agenium2026}
+      GF_USERS_ALLOW_SIGN_UP: "false"
+    volumes:
+      - grafana_data:/var/lib/grafana
+      - ./grafana/provisioning:/etc/grafana/provisioning:ro
+    deploy:
+      resources:
+        limits:
+          memory: 192M
     networks:
       - agenium
 
@@ -310,3 +431,9 @@ volumes:
   search_api_modules:
   indexer_modules:
   normalizer_modules:
+  dns_crawler_modules:
+  mcp_crawler_modules:
+  agent_prober_modules:
+  resource_crawler_modules:
+  prometheus_data:
+  grafana_data:

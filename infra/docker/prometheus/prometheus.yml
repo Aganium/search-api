@@ -1,44 +1,30 @@
-# Prometheus Configuration for Agenium Search
 global:
   scrape_interval: 15s
   evaluation_interval: 15s
 
-alerting:
-  alertmanagers: []
-
-rule_files: []
-
 scrape_configs:
-  # Prometheus self-monitoring
-  - job_name: 'prometheus'
-    static_configs:
-      - targets: ['localhost:9090']
-
-  # NATS
-  - job_name: 'nats'
-    static_configs:
-      - targets: ['nats:8222']
-    metrics_path: /varz
-
-  # Application services
   - job_name: 'search-api'
     static_configs:
       - targets: ['search-api:8080']
     metrics_path: /metrics
 
-  - job_name: 'scheduler'
+  - job_name: 'opensearch'
     static_configs:
-      - targets: ['scheduler:8081']
-    metrics_path: /metrics
+      - targets: ['opensearch:9200']
+    metrics_path: /_prometheus/metrics
 
-  - job_name: 'dns-crawler'
+  - job_name: 'nats'
     static_configs:
-      - targets: ['dns-crawler:8082']
-    metrics_path: /metrics
+      - targets: ['nats:8222']
+    metrics_path: /varz
 
-  - job_name: 'agent-prober'
+  - job_name: 'redis'
     static_configs:
-      - targets: ['agent-prober:8083']
+      - targets: ['redis:6379']
+
+  - job_name: 'indexer'
+    static_configs:
+      - targets: ['indexer:8085']
     metrics_path: /metrics
 
   - job_name: 'normalizer'
@@ -46,14 +32,9 @@ scrape_configs:
       - targets: ['normalizer:8084']
     metrics_path: /metrics
 
-  - job_name: 'indexer'
+  - job_name: 'dns-crawler'
     static_configs:
-      - targets: ['indexer:8085']
-    metrics_path: /metrics
-
-  - job_name: 'signals-collector'
-    static_configs:
-      - targets: ['signals-collector:8086']
+      - targets: ['dns-crawler:8082']
     metrics_path: /metrics
 
   - job_name: 'mcp-crawler'
@@ -61,12 +42,12 @@ scrape_configs:
       - targets: ['mcp-crawler:8087']
     metrics_path: /metrics
 
+  - job_name: 'agent-prober'
+    static_configs:
+      - targets: ['agent-prober:8083']
+    metrics_path: /metrics
+
   - job_name: 'resource-crawler'
     static_configs:
       - targets: ['resource-crawler:8088']
     metrics_path: /metrics
-
-  # OpenTelemetry Collector
-  - job_name: 'otel-collector'
-    static_configs:
-      - targets: ['otel-collector:8888']

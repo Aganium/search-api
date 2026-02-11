@@ -225,15 +225,24 @@ async function discoverMcpTools(endpoint) {
 }
 
 async function crawlMcpServer(seed, traceId) {
-  const { name, endpoint, description, tags, auth_mode, source_url } = seed;
+  // Support both old (endpoint-based) and new (npm registry-based) seed formats
+  const isNpmSeed = seed.registry === 'npm' || seed.package_url;
+  
+  const name = seed.name;
+  const endpoint = isNpmSeed 
+    ? `npm://${seed.name}` 
+    : seed.endpoint;
   
   const result = {
     mcp_endpoint: endpoint,
     name: name,
-    description: description || `MCP server: ${name}`,
-    tags: tags || [],
-    auth_mode: auth_mode || 'none',
-    source_url: source_url,
+    description: seed.description || `MCP server: ${name}`,
+    tags: seed.tags || [],
+    auth_mode: seed.auth_mode || 'none',
+    source_url: seed.source_url,
+    package_url: seed.package_url,
+    registry: seed.registry || (isNpmSeed ? 'npm' : 'http'),
+    author: seed.author,
     tools: null,
     discovered_at: new Date().toISOString(),
     success: true,
@@ -241,21 +250,53 @@ async function crawlMcpServer(seed, traceId) {
   };
   
   try {
-    console.log(`[mcp-crawler] Crawling MCP server: ${name} (${endpoint})`);
+    console.log(`[mcp-crawler] Processing MCP server: ${name}`);
     
-    // Try to discover tools
-    const tools = await discoverMcpTools(endpoint);
-    if (tools) {
-      result.tools = tools.map(t => ({
-        name: t.name,
-        description: t.description,
-        input_schema: t.input_schema || t.inputSchema,
-        output_schema: t.output_schema || t.outputSchema,
-      }));
-      console.log(`[mcp-crawler] Discovered ${result.tools.length} tools from ${name}`);
+    if (isNpmSeed) {
+      // NPM-based seed: use tools from seed file or fetch from npm
+      if (seed.tools && Array.isArray(seed.tools)) {
+        result.tools = seed.tools.map(t => {
+          if (typeof t === 'string') {
+            return { name: t, description: null };
+          }
+          return {
+            name: t.name,
+            description: t.description,
+            input_schema: t.input_schema || t.inputSchema,
+            output_schema: t.output_schema || t.outputSchema,
+          };
+        });
+        console.log(`[mcp-crawler] Using ${result.tools.length} tools from seed for ${name}`);
+      } else {
+        // Try to fetch package.json from npm for more metadata
+        try {
+          const response = await fetchWithTimeout(seed.package_url);
+          if (response.ok) {
+            const pkgData = await response.json();
+            result.description = pkgData.description || result.description;
+            result.version = pkgData.version;
+            result.homepage = pkgData.homepage;
+            result.repository = pkgData.repository?.url;
+            console.log(`[mcp-crawler] Fetched npm metadata for ${name} v${result.version}`);
+          }
+        } catch (err) {
+          console.log(`[mcp-crawler] Could not fetch npm metadata for ${name}: ${err.message}`);
+        }
+      }
     } else {
-      // Seed-only mode - use metadata from seed file
-      console.log(`[mcp-crawler] No tools discovered for ${name}, using seed metadata only`);
+      // HTTP endpoint-based seed: try to discover tools
+      const tools = await discoverMcpTools(endpoint);
+      if (tools) {
+        result.tools = tools.map(t => ({
+          name: t.name,
+          description: t.description,
+          input_schema: t.input_schema || t.inputSchema,
+          output_schema: t.output_schema || t.outputSchema,
+        }));
+        console.log(`[mcp-crawler] Discovered ${result.tools.length} tools from ${name}`);
+      } else {
+        console.log(`[mcp-crawler] No tools discovered for ${name}, using seed metadata only`);
+      }
     }
     
     mcpDiscoveredTotal.inc();
@@ -271,7 +312,7 @@ async function crawlMcpServer(seed, traceId) {
   await upsertMcpRaw(
     endpoint,
     'mcp-crawler',
-    { name, source_url },
+    { name, source_url: seed.source_url, registry: result.registry },
     result.tools ? { tools: result.tools } : {},
     result.success,
     result.error_code

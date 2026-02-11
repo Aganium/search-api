@@ -1,20 +1,122 @@
 [
   {
     "url": "https://petstore3.swagger.io/api/v3/openapi.json",
-    "name": "Petstore API",
-    "description": "Swagger Petstore sample API",
+    "name": "Swagger Petstore",
+    "description": "Swagger Petstore sample API for testing",
     "tags": ["demo", "sample", "pets"]
   },
   {
-    "url": "https://api.github.com",
+    "url": "https://raw.githubusercontent.com/github/rest-api-description/main/descriptions/api.github.com/api.github.com.json",
     "name": "GitHub REST API",
-    "description": "GitHub REST API v3",
-    "tags": ["github", "git", "vcs"]
+    "description": "GitHub REST API v3 - comprehensive repository management",
+    "tags": ["github", "git", "vcs", "repos"]
   },
   {
-    "url": "https://api.stripe.com/openapi/spec3.json",
+    "url": "https://raw.githubusercontent.com/APIs-guru/openapi-directory/main/APIs/stripe.com/2022-11-15/openapi.yaml",
     "name": "Stripe API",
     "description": "Stripe payment processing API",
     "tags": ["payments", "stripe", "fintech"]
+  },
+  {
+    "url": "https://raw.githubusercontent.com/APIs-guru/openapi-directory/main/APIs/twilio.com/api/1.52.0/openapi.yaml",
+    "name": "Twilio API",
+    "description": "Twilio communications platform API - SMS, voice, video",
+    "tags": ["communications", "sms", "voice", "twilio"]
+  },
+  {
+    "url": "https://raw.githubusercontent.com/APIs-guru/openapi-directory/main/APIs/sendgrid.com/api/v3/openapi.yaml",
+    "name": "SendGrid API",
+    "description": "SendGrid email delivery API",
+    "tags": ["email", "sendgrid", "communications"]
+  },
+  {
+    "url": "https://raw.githubusercontent.com/APIs-guru/openapi-directory/main/APIs/notion.com/1.0/openapi.yaml",
+    "name": "Notion API",
+    "description": "Notion workspace API - pages, databases, blocks",
+    "tags": ["notion", "productivity", "notes"]
+  },
+  {
+    "url": "https://raw.githubusercontent.com/APIs-guru/openapi-directory/main/APIs/slack.com/1.7.0/openapi.yaml",
+    "name": "Slack Web API",
+    "description": "Slack Web API for workspace integration",
+    "tags": ["slack", "messaging", "chat"]
+  },
+  {
+    "url": "https://raw.githubusercontent.com/APIs-guru/openapi-directory/main/APIs/discord.com/10/openapi.yaml",
+    "name": "Discord API",
+    "description": "Discord bot and OAuth2 API",
+    "tags": ["discord", "messaging", "chat", "bots"]
+  },
+  {
+    "url": "https://raw.githubusercontent.com/APIs-guru/openapi-directory/main/APIs/openai.com/1.0.0/openapi.yaml",
+    "name": "OpenAI API",
+    "description": "OpenAI API - GPT, DALL-E, Whisper, Embeddings",
+    "tags": ["openai", "ai", "llm", "gpt"]
+  },
+  {
+    "url": "https://raw.githubusercontent.com/anthropics/anthropic-openapi/main/spec/openapi.yaml",
+    "name": "Anthropic API",
+    "description": "Anthropic Claude API - messages, completions",
+    "tags": ["anthropic", "ai", "llm", "claude"]
+  },
+  {
+    "url": "https://raw.githubusercontent.com/APIs-guru/openapi-directory/main/APIs/cloudflare.com/4.0.0/openapi.yaml",
+    "name": "Cloudflare API",
+    "description": "Cloudflare API - DNS, CDN, Workers, Security",
+    "tags": ["cloudflare", "cdn", "dns", "security"]
+  },
+  {
+    "url": "https://raw.githubusercontent.com/APIs-guru/openapi-directory/main/APIs/digitalocean.com/2.0/openapi.yaml",
+    "name": "DigitalOcean API",
+    "description": "DigitalOcean cloud infrastructure API",
+    "tags": ["digitalocean", "cloud", "vps", "kubernetes"]
+  },
+  {
+    "url": "https://raw.githubusercontent.com/APIs-guru/openapi-directory/main/APIs/vercel.com/0.0.1/openapi.yaml",
+    "name": "Vercel API",
+    "description": "Vercel deployment and project management API",
+    "tags": ["vercel", "deployment", "serverless"]
+  },
+  {
+    "url": "https://raw.githubusercontent.com/APIs-guru/openapi-directory/main/APIs/linear.app/1.0.0/openapi.yaml",
+    "name": "Linear API",
+    "description": "Linear project management API",
+    "tags": ["linear", "project-management", "issues"]
+  },
+  {
+    "url": "https://raw.githubusercontent.com/APIs-guru/openapi-directory/main/APIs/airtable.com/0.0.1/openapi.yaml",
+    "name": "Airtable API",
+    "description": "Airtable database and workspace API",
+    "tags": ["airtable", "database", "spreadsheet"]
+  },
+  {
+    "url": "https://raw.githubusercontent.com/APIs-guru/openapi-directory/main/APIs/figma.com/1.0.0/openapi.yaml",
+    "name": "Figma API",
+    "description": "Figma design platform API",
+    "tags": ["figma", "design", "ui"]
+  },
+  {
+    "url": "https://raw.githubusercontent.com/supabase/supabase/master/spec/openapi.yaml",
+    "name": "Supabase API",
+    "description": "Supabase backend-as-a-service API",
+    "tags": ["supabase", "database", "auth", "storage"]
+  },
+  {
+    "url": "https://raw.githubusercontent.com/APIs-guru/openapi-directory/main/APIs/spotify.com/1.0.0/openapi.yaml",
+    "name": "Spotify Web API",
+    "description": "Spotify music streaming API",
+    "tags": ["spotify", "music", "streaming"]
+  },
+  {
+    "url": "https://raw.githubusercontent.com/APIs-guru/openapi-directory/main/APIs/youtube.googleapis.com/v3/openapi.yaml",
+    "name": "YouTube Data API",
+    "description": "YouTube Data API v3 - videos, channels, playlists",
+    "tags": ["youtube", "video", "google"]
+  },
+  {
+    "url": "https://raw.githubusercontent.com/APIs-guru/openapi-directory/main/APIs/twitter.com/2.61/openapi.yaml",
+    "name": "Twitter/X API",
+    "description": "Twitter/X API v2 - tweets, users, spaces",
+    "tags": ["twitter", "x", "social"]
   }
 ]

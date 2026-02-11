@@ -1,35 +1,72 @@
 [
   {
-    "name": "Data Pipeline",
-    "description": "ETL workflow for data processing",
-    "tags": ["etl", "data", "pipeline"],
-    "workflow_type": "n8n",
-    "nodes": [
-      {"name": "Webhook Trigger", "type": "n8n-nodes-base.webhook"},
-      {"name": "Transform Data", "type": "n8n-nodes-base.code"},
-      {"name": "Save to DB", "type": "n8n-nodes-base.postgres"}
-    ]
+    "name": "n8n Workflow Templates",
+    "url": "https://n8n.io/workflows/",
+    "description": "Official n8n workflow template library",
+    "tags": ["n8n", "automation", "workflows", "templates"],
+    "platform": "n8n"
   },
   {
-    "name": "AI Content Generator",
-    "description": "LangChain workflow for generating content with AI",
-    "tags": ["ai", "content", "langchain"],
-    "workflow_type": "langchain",
-    "nodes": [
-      {"name": "Prompt Template", "type": "prompt"},
-      {"name": "LLM Chain", "type": "chain"},
-      {"name": "Output Parser", "type": "parser"}
-    ]
+    "name": "LangChain Templates",
+    "url": "https://github.com/langchain-ai/langchain/tree/master/templates",
+    "description": "Official LangChain application templates",
+    "tags": ["langchain", "chains", "agents", "templates"],
+    "platform": "langchain"
   },
   {
-    "name": "Notification Bot",
-    "description": "Multi-channel notification workflow",
-    "tags": ["notifications", "slack", "email"],
-    "workflow_type": "n8n",
-    "nodes": [
-      {"name": "Schedule Trigger", "type": "n8n-nodes-base.cron"},
-      {"name": "Send Slack", "type": "n8n-nodes-base.slack"},
-      {"name": "Send Email", "type": "n8n-nodes-base.emailSend"}
-    ]
+    "name": "LangGraph Examples",
+    "url": "https://github.com/langchain-ai/langgraph/tree/main/examples",
+    "description": "LangGraph multi-agent workflow examples",
+    "tags": ["langgraph", "agents", "graphs", "multi-agent"],
+    "platform": "langgraph"
+  },
+  {
+    "name": "CrewAI Examples",
+    "url": "https://github.com/joaomdmoura/crewAI-examples",
+    "description": "CrewAI multi-agent collaboration examples",
+    "tags": ["crewai", "agents", "collaboration", "teams"],
+    "platform": "crewai"
+  },
+  {
+    "name": "AutoGPT Forge",
+    "url": "https://github.com/Significant-Gravitas/AutoGPT/tree/master/forge",
+    "description": "AutoGPT agent building framework",
+    "tags": ["autogpt", "agents", "autonomous"],
+    "platform": "autogpt"
+  },
+  {
+    "name": "Zapier Templates",
+    "url": "https://zapier.com/templates",
+    "description": "Zapier automation templates (for reference)",
+    "tags": ["zapier", "automation", "integrations"],
+    "platform": "zapier"
+  },
+  {
+    "name": "Make (Integromat) Templates",
+    "url": "https://www.make.com/en/templates",
+    "description": "Make.com automation scenario templates",
+    "tags": ["make", "integromat", "automation"],
+    "platform": "make"
+  },
+  {
+    "name": "Pipedream Workflows",
+    "url": "https://pipedream.com/workflows",
+    "description": "Pipedream serverless workflow examples",
+    "tags": ["pipedream", "serverless", "workflows"],
+    "platform": "pipedream"
+  },
+  {
+    "name": "Dify Workflows",
+    "url": "https://github.com/langgenius/dify",
+    "description": "Dify LLM application development workflows",
+    "tags": ["dify", "llm", "apps", "workflows"],
+    "platform": "dify"
+  },
+  {
+    "name": "Flowise Templates",
+    "url": "https://github.com/FlowiseAI/Flowise/tree/main/packages/server/marketplaces",
+    "description": "Flowise drag-and-drop LLM flow templates",
+    "tags": ["flowise", "visual", "flows", "langchain"],
+    "platform": "flowise"
   }
 ]

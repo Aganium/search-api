@@ -1,42 +1,210 @@
 [
   {
-    "name": "filesystem-mcp",
-    "endpoint": "https://mcp.example.com/filesystem",
-    "description": "MCP server for filesystem operations",
-    "tags": ["filesystem", "files", "local"],
-    "auth_mode": "none",
-    "source_url": "https://github.com/modelcontextprotocol/servers"
+    "name": "@modelcontextprotocol/server-filesystem",
+    "registry": "npm",
+    "package_url": "https://registry.npmjs.org/@modelcontextprotocol/server-filesystem",
+    "source_url": "https://github.com/modelcontextprotocol/servers/tree/main/src/filesystem",
+    "description": "MCP server for secure file operations with configurable access controls",
+    "tags": ["filesystem", "files", "local", "official"],
+    "tools": ["read_file", "write_file", "list_directory", "create_directory", "move_file", "search_files", "get_file_info"],
+    "author": "Anthropic"
   },
   {
-    "name": "github-mcp",
-    "endpoint": "https://mcp.example.com/github",
-    "description": "MCP server for GitHub operations",
-    "tags": ["github", "git", "repos", "issues", "prs"],
+    "name": "@modelcontextprotocol/server-github",
+    "registry": "npm",
+    "package_url": "https://registry.npmjs.org/@modelcontextprotocol/server-github",
+    "source_url": "https://github.com/modelcontextprotocol/servers/tree/main/src/github",
+    "description": "MCP server for GitHub API integration - repos, issues, PRs, files",
+    "tags": ["github", "git", "repos", "issues", "prs", "official"],
+    "tools": ["create_or_update_file", "search_repositories", "create_repository", "get_file_contents", "push_files", "create_issue", "create_pull_request", "fork_repository", "create_branch"],
     "auth_mode": "api_key",
-    "source_url": "https://github.com/modelcontextprotocol/servers"
+    "author": "Anthropic"
   },
   {
-    "name": "postgres-mcp",
-    "endpoint": "https://mcp.example.com/postgres",
-    "description": "MCP server for PostgreSQL database operations",
-    "tags": ["database", "sql", "postgres"],
+    "name": "@modelcontextprotocol/server-postgres",
+    "registry": "npm", 
+    "package_url": "https://registry.npmjs.org/@modelcontextprotocol/server-postgres",
+    "source_url": "https://github.com/modelcontextprotocol/servers/tree/main/src/postgres",
+    "description": "MCP server for PostgreSQL database operations with read-only safety",
+    "tags": ["database", "sql", "postgres", "official"],
+    "tools": ["query", "list_tables", "describe_table"],
+    "auth_mode": "connection_string",
+    "author": "Anthropic"
+  },
+  {
+    "name": "@modelcontextprotocol/server-brave-search",
+    "registry": "npm",
+    "package_url": "https://registry.npmjs.org/@modelcontextprotocol/server-brave-search",
+    "source_url": "https://github.com/modelcontextprotocol/servers/tree/main/src/brave-search",
+    "description": "MCP server for Brave Search API - web and local search",
+    "tags": ["search", "web", "brave", "official"],
+    "tools": ["brave_web_search", "brave_local_search"],
     "auth_mode": "api_key",
-    "source_url": "https://github.com/modelcontextprotocol/servers"
+    "author": "Anthropic"
   },
   {
-    "name": "brave-search-mcp",
-    "endpoint": "https://mcp.example.com/brave-search",
-    "description": "MCP server for Brave Search API",
-    "tags": ["search", "web", "brave"],
+    "name": "@modelcontextprotocol/server-memory",
+    "registry": "npm",
+    "package_url": "https://registry.npmjs.org/@modelcontextprotocol/server-memory",
+    "source_url": "https://github.com/modelcontextprotocol/servers/tree/main/src/memory",
+    "description": "MCP server for persistent memory using knowledge graph",
+    "tags": ["memory", "knowledge", "graph", "persistence", "official"],
+    "tools": ["create_entities", "create_relations", "add_observations", "delete_entities", "delete_observations", "delete_relations", "read_graph", "search_nodes", "open_nodes"],
+    "author": "Anthropic"
+  },
+  {
+    "name": "@modelcontextprotocol/server-puppeteer",
+    "registry": "npm",
+    "package_url": "https://registry.npmjs.org/@modelcontextprotocol/server-puppeteer",
+    "source_url": "https://github.com/modelcontextprotocol/servers/tree/main/src/puppeteer",
+    "description": "MCP server for browser automation with Puppeteer",
+    "tags": ["browser", "puppeteer", "automation", "web", "official"],
+    "tools": ["puppeteer_navigate", "puppeteer_screenshot", "puppeteer_click", "puppeteer_fill", "puppeteer_select", "puppeteer_hover", "puppeteer_evaluate"],
+    "author": "Anthropic"
+  },
+  {
+    "name": "@modelcontextprotocol/server-slack",
+    "registry": "npm",
+    "package_url": "https://registry.npmjs.org/@modelcontextprotocol/server-slack",
+    "source_url": "https://github.com/modelcontextprotocol/servers/tree/main/src/slack",
+    "description": "MCP server for Slack workspace integration",
+    "tags": ["slack", "messaging", "chat", "official"],
+    "tools": ["slack_list_channels", "slack_post_message", "slack_reply_to_thread", "slack_add_reaction", "slack_get_channel_history", "slack_get_thread_replies", "slack_get_users", "slack_get_user_profile"],
+    "auth_mode": "oauth",
+    "author": "Anthropic"
+  },
+  {
+    "name": "@modelcontextprotocol/server-google-maps",
+    "registry": "npm",
+    "package_url": "https://registry.npmjs.org/@modelcontextprotocol/server-google-maps",
+    "source_url": "https://github.com/modelcontextprotocol/servers/tree/main/src/google-maps",
+    "description": "MCP server for Google Maps Platform APIs",
+    "tags": ["maps", "google", "geocoding", "directions", "places", "official"],
+    "tools": ["maps_geocode", "maps_reverse_geocode", "maps_search_places", "maps_get_place_details", "maps_get_directions", "maps_get_distance_matrix", "maps_get_elevation"],
     "auth_mode": "api_key",
-    "source_url": "https://github.com/modelcontextprotocol/servers"
+    "author": "Anthropic"
   },
   {
-    "name": "memory-mcp",
-    "endpoint": "https://mcp.example.com/memory",
-    "description": "MCP server for persistent memory/knowledge graph",
-    "tags": ["memory", "knowledge", "graph", "persistence"],
-    "auth_mode": "none",
-    "source_url": "https://github.com/modelcontextprotocol/servers"
+    "name": "@modelcontextprotocol/server-fetch",
+    "registry": "npm",
+    "package_url": "https://registry.npmjs.org/@modelcontextprotocol/server-fetch",
+    "source_url": "https://github.com/modelcontextprotocol/servers/tree/main/src/fetch",
+    "description": "MCP server for fetching web content with robot-friendly extraction",
+    "tags": ["fetch", "http", "web", "scraping", "official"],
+    "tools": ["fetch"],
+    "author": "Anthropic"
+  },
+  {
+    "name": "@modelcontextprotocol/server-sqlite",
+    "registry": "npm",
+    "package_url": "https://registry.npmjs.org/@modelcontextprotocol/server-sqlite",
+    "source_url": "https://github.com/modelcontextprotocol/servers/tree/main/src/sqlite",
+    "description": "MCP server for SQLite database operations",
+    "tags": ["database", "sql", "sqlite", "official"],
+    "tools": ["read_query", "write_query", "create_table", "list_tables", "describe_table", "append_insight"],
+    "author": "Anthropic"
+  },
+  {
+    "name": "@modelcontextprotocol/server-sequential-thinking",
+    "registry": "npm",
+    "package_url": "https://registry.npmjs.org/@modelcontextprotocol/server-sequential-thinking",
+    "source_url": "https://github.com/modelcontextprotocol/servers/tree/main/src/sequentialthinking",
+    "description": "MCP server for structured sequential reasoning",
+    "tags": ["thinking", "reasoning", "chain-of-thought", "official"],
+    "tools": ["create_thinking_session", "add_thought", "get_session_summary"],
+    "author": "Anthropic"
+  },
+  {
+    "name": "mcp-server-git",
+    "registry": "npm",
+    "package_url": "https://registry.npmjs.org/mcp-server-git",
+    "source_url": "https://github.com/modelcontextprotocol/servers/tree/main/src/git",
+    "description": "MCP server for Git repository operations",
+    "tags": ["git", "vcs", "repos", "official"],
+    "tools": ["git_status", "git_diff", "git_commit", "git_add", "git_reset", "git_log", "git_show"],
+    "author": "Anthropic"
+  },
+  {
+    "name": "@anthropic/claude-code-mcp",
+    "registry": "npm",
+    "package_url": "https://registry.npmjs.org/@anthropic/claude-code-mcp",
+    "source_url": "https://github.com/anthropics/claude-code",
+    "description": "Claude Code as MCP server - coding assistant with full IDE capabilities",
+    "tags": ["coding", "ide", "claude", "anthropic"],
+    "tools": ["write_code", "edit_file", "run_command", "search_codebase"],
+    "author": "Anthropic"
+  },
+  {
+    "name": "mcp-obsidian",
+    "registry": "npm",
+    "package_url": "https://registry.npmjs.org/mcp-obsidian",
+    "source_url": "https://github.com/smithery-ai/mcp-obsidian",
+    "description": "MCP server for Obsidian vault operations",
+    "tags": ["obsidian", "notes", "markdown", "knowledge"],
+    "tools": ["search_notes", "read_note", "create_note", "update_note", "list_notes", "get_tags"],
+    "author": "Smithery"
+  },
+  {
+    "name": "mcp-notion",
+    "registry": "npm",
+    "package_url": "https://registry.npmjs.org/@notionhq/notion-mcp-server",
+    "source_url": "https://github.com/makenotion/notion-mcp-server",
+    "description": "Official Notion MCP server for workspace integration",
+    "tags": ["notion", "notes", "database", "workspace"],
+    "tools": ["search", "get_page", "create_page", "update_page", "get_database", "query_database"],
+    "auth_mode": "api_key",
+    "author": "Notion"
+  },
+  {
+    "name": "mcp-linear",
+    "registry": "npm",
+    "package_url": "https://registry.npmjs.org/@linear/mcp-server",
+    "source_url": "https://github.com/linear/linear-mcp-server",
+    "description": "Linear MCP server for project management",
+    "tags": ["linear", "issues", "project-management", "agile"],
+    "tools": ["search_issues", "create_issue", "update_issue", "list_projects", "list_teams"],
+    "auth_mode": "api_key",
+    "author": "Linear"
+  },
+  {
+    "name": "mcp-playwright",
+    "registry": "npm",
+    "package_url": "https://registry.npmjs.org/@anthropic/mcp-server-playwright",
+    "source_url": "https://github.com/anthropics/mcp-server-playwright",
+    "description": "MCP server for browser automation with Playwright",
+    "tags": ["browser", "playwright", "automation", "testing"],
+    "tools": ["navigate", "click", "type", "screenshot", "get_content", "wait_for"],
+    "author": "Anthropic"
+  },
+  {
+    "name": "mcp-docker",
+    "registry": "npm",
+    "package_url": "https://registry.npmjs.org/mcp-server-docker",
+    "source_url": "https://github.com/ckreiling/mcp-server-docker",
+    "description": "MCP server for Docker container management",
+    "tags": ["docker", "containers", "devops"],
+    "tools": ["list_containers", "start_container", "stop_container", "container_logs", "exec_command"],
+    "author": "Community"
+  },
+  {
+    "name": "mcp-kubernetes",
+    "registry": "npm",
+    "package_url": "https://registry.npmjs.org/mcp-server-kubernetes",
+    "source_url": "https://github.com/kubernetes-sigs/mcp-server-kubernetes",
+    "description": "MCP server for Kubernetes cluster management",
+    "tags": ["kubernetes", "k8s", "containers", "orchestration"],
+    "tools": ["list_pods", "get_pod", "list_deployments", "scale_deployment", "get_logs", "apply_manifest"],
+    "author": "Kubernetes SIG"
+  },
+  {
+    "name": "mcp-aws",
+    "registry": "npm",
+    "package_url": "https://registry.npmjs.org/@aws/mcp-server",
+    "source_url": "https://github.com/aws/mcp-server-aws",
+    "description": "MCP server for AWS service integration",
+    "tags": ["aws", "cloud", "s3", "lambda", "ec2"],
+    "tools": ["s3_list", "s3_get", "s3_put", "lambda_invoke", "ec2_describe"],
+    "auth_mode": "aws_credentials",
+    "author": "AWS"
   }
 ]

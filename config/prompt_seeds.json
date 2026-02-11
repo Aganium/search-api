@@ -1,26 +1,65 @@
 [
   {
+    "name": "Anthropic System Prompts",
+    "url": "https://github.com/anthropics/anthropic-cookbook/tree/main/misc/system_prompts",
+    "description": "Official Claude system prompt examples from Anthropic",
+    "tags": ["claude", "anthropic", "system-prompts", "official"],
+    "author": "Anthropic"
+  },
+  {
+    "name": "Awesome ChatGPT Prompts",
+    "url": "https://github.com/f/awesome-chatgpt-prompts",
+    "description": "Curated collection of ChatGPT prompts for various use cases",
+    "tags": ["chatgpt", "prompts", "collection", "community"],
+    "prompts_count": 170
+  },
+  {
+    "name": "LangChain Hub Prompts",
+    "url": "https://smith.langchain.com/hub",
+    "description": "Community prompt templates from LangChain Hub",
+    "tags": ["langchain", "prompts", "templates", "hub"]
+  },
+  {
+    "name": "OpenAI Prompt Examples",
+    "url": "https://platform.openai.com/examples",
+    "description": "Official OpenAI prompt examples and templates",
+    "tags": ["openai", "gpt", "examples", "official"]
+  },
+  {
+    "name": "PromptBase Templates",
+    "url": "https://promptbase.com",
+    "description": "Marketplace for AI prompts",
+    "tags": ["marketplace", "prompts", "templates"]
+  },
+  {
+    "name": "Fabric Patterns",
+    "url": "https://github.com/danielmiessler/fabric",
+    "description": "AI augmentation framework with reusable patterns",
+    "tags": ["fabric", "patterns", "workflows", "automation"],
+    "patterns": ["summarize", "extract_wisdom", "analyze_claims", "create_video_chapters"]
+  },
+  {
     "name": "System Prompts Collection",
-    "description": "Curated collection of effective system prompts for various use cases",
-    "tags": ["system-prompts", "prompts", "templates"],
-    "categories": ["coding", "writing", "analysis"],
-    "model_compatibility": ["gpt-4", "claude", "llama"],
-    "prompt_count": 50
+    "url": "https://github.com/mustvlad/ChatGPT-System-Prompts",
+    "description": "Collection of system prompts for different AI personas",
+    "tags": ["system-prompts", "personas", "collection"]
   },
   {
-    "name": "Code Review Prompts",
-    "description": "Prompts optimized for code review and analysis tasks",
-    "tags": ["code-review", "programming", "analysis"],
-    "categories": ["coding"],
-    "model_compatibility": ["gpt-4", "claude"],
-    "prompt_count": 25
+    "name": "Claude Prompt Library",
+    "url": "https://docs.anthropic.com/claude/prompt-library",
+    "description": "Official Anthropic prompt library with best practices",
+    "tags": ["claude", "anthropic", "library", "official"]
   },
   {
-    "name": "Creative Writing Prompts",
-    "description": "Prompts for creative writing and storytelling",
-    "tags": ["creative", "writing", "stories"],
-    "categories": ["writing", "creative"],
-    "model_compatibility": ["gpt-4", "claude", "llama"],
-    "prompt_count": 40
+    "name": "GPT Prompt Engineer",
+    "url": "https://github.com/mshumer/gpt-prompt-engineer",
+    "description": "Automated prompt optimization and testing framework",
+    "tags": ["optimization", "testing", "engineering"]
+  },
+  {
+    "name": "Agentic Prompts",
+    "url": "https://github.com/e2b-dev/awesome-ai-agents",
+    "description": "Prompts and patterns for AI agent development",
+    "tags": ["agents", "agentic", "patterns", "workflows"]
   }
 ]

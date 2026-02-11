@@ -1,0 +1,312 @@
+# Agenium Search - Production (4GB RAM Server)
+# Optimized for 130.185.123.247
+
+services:
+  # ============================================
+  # INFRASTRUCTURE
+  # ============================================
+  
+  postgres:
+    image: postgres:16-alpine
+    container_name: agenium-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-agenium}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB:-agenium_search}
+    ports:
+      - "127.0.0.1:5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-agenium} -d ${POSTGRES_DB:-agenium_search}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    deploy:
+      resources:
+        limits:
+          memory: 256M
+    networks:
+      - agenium
+
+  redis:
+    image: redis:7-alpine
+    container_name: agenium-redis
+    restart: unless-stopped
+    command: ["redis-server", "--maxmemory", "64mb", "--maxmemory-policy", "allkeys-lru"]
+    ports:
+      - "127.0.0.1:6379:6379"
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    deploy:
+      resources:
+        limits:
+          memory: 96M
+    networks:
+      - agenium
+
+  nats:
+    image: nats:2.10-alpine
+    container_name: agenium-nats
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:4222:4222"
+      - "127.0.0.1:8222:8222"
+    command: ["--jetstream", "--http_port", "8222", "--store_dir", "/data"]
+    volumes:
+      - nats_data:/data
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://127.0.0.1:8222/healthz"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    deploy:
+      resources:
+        limits:
+          memory: 128M
+    networks:
+      - agenium
+
+  opensearch:
+    image: opensearchproject/opensearch:2.11.1
+    container_name: agenium-opensearch
+    restart: unless-stopped
+    environment:
+      - discovery.type=single-node
+      - bootstrap.memory_lock=true
+      - "OPENSEARCH_JAVA_OPTS=-Xms768m -Xmx768m"
+      - DISABLE_SECURITY_PLUGIN=true
+    ulimits:
+      memlock:
+        soft: -1
+        hard: -1
+      nofile:
+        soft: 65536
+        hard: 65536
+    ports:
+      - "127.0.0.1:9200:9200"
+    volumes:
+      - opensearch_data:/usr/share/opensearch/data
+    healthcheck:
+      test: ["CMD-SHELL", "curl -s http://localhost:9200/_cluster/health | grep -E '(green|yellow)'"]
+      interval: 30s
+      timeout: 10s
+      retries: 10
+      start_period: 60s
+    deploy:
+      resources:
+        limits:
+          memory: 1280M
+    networks:
+      - agenium
+
+  # ============================================
+  # INIT CONTAINERS (run once)
+  # ============================================
+
+  migrations:
+    image: postgres:16-alpine
+    container_name: agenium-migrations
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      POSTGRES_HOST: postgres
+      POSTGRES_PORT: 5432
+      POSTGRES_USER: ${POSTGRES_USER:-agenium}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB:-agenium_search}
+    volumes:
+      - ../../migrations:/migrations:ro
+      - ../../scripts/run-migrations.sh:/run-migrations.sh:ro
+    entrypoint: ["/bin/sh", "/run-migrations.sh"]
+    networks:
+      - agenium
+
+  opensearch-init:
+    image: curlimages/curl:latest
+    container_name: agenium-opensearch-init
+    depends_on:
+      opensearch:
+        condition: service_healthy
+    environment:
+      OPENSEARCH_URL: http://opensearch:9200
+      OPENSEARCH_INDEX: ${OPENSEARCH_INDEX:-agenium_documents}
+    volumes:
+      - ../../scripts/opensearch-init.sh:/opensearch-init.sh:ro
+    entrypoint: ["/bin/sh", "/opensearch-init.sh"]
+    networks:
+      - agenium
+
+  # ============================================
+  # APPLICATION SERVICES
+  # ============================================
+
+  search-api:
+    image: node:22-alpine
+    container_name: agenium-search-api
+    restart: unless-stopped
+    working_dir: /app
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      opensearch:
+        condition: service_healthy
+    environment:
+      NODE_ENV: production
+      PORT: 8080
+      POSTGRES_HOST: postgres
+      POSTGRES_PORT: 5432
+      POSTGRES_USER: ${POSTGRES_USER:-agenium}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB:-agenium_search}
+      REDIS_URL: redis://redis:6379
+      OPENSEARCH_URL: http://opensearch:9200
+      OPENSEARCH_INDEX: ${OPENSEARCH_INDEX:-agenium_documents}
+      JWT_SECRET: ${JWT_SECRET}
+      NATS_URL: nats://nats:4222
+      BUG_SERVER_URL: ${BUG_SERVER_URL:-http://130.185.123.153:3100}
+      BUG_SERVER_TOKEN: ${BUG_SERVER_TOKEN}
+      BUG_SERVER_HMAC_SECRET: ${BUG_SERVER_HMAC_SECRET}
+      BUG_SERVER_ENABLED: ${BUG_SERVER_ENABLED:-1}
+    volumes:
+      - ../../src/search-api:/app
+      - ../../src/shared:/shared:ro
+      - search_api_modules:/app/node_modules
+    command: ["sh", "-c", "npm install --omit=dev 2>/dev/null && node index.js"]
+    ports:
+      - "8080:8080"
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://127.0.0.1:8080/health"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+    deploy:
+      resources:
+        limits:
+          memory: 256M
+    networks:
+      - agenium
+
+  indexer:
+    image: node:22-alpine
+    container_name: agenium-indexer
+    restart: unless-stopped
+    working_dir: /app
+    depends_on:
+      postgres:
+        condition: service_healthy
+      opensearch:
+        condition: service_healthy
+      nats:
+        condition: service_healthy
+    environment:
+      NODE_ENV: production
+      POSTGRES_HOST: postgres
+      POSTGRES_PORT: 5432
+      POSTGRES_USER: ${POSTGRES_USER:-agenium}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB:-agenium_search}
+      OPENSEARCH_URL: http://opensearch:9200
+      OPENSEARCH_INDEX: ${OPENSEARCH_INDEX:-agenium_documents}
+      NATS_URL: nats://nats:4222
+      BUG_SERVER_URL: ${BUG_SERVER_URL:-http://130.185.123.153:3100}
+      BUG_SERVER_TOKEN: ${BUG_SERVER_TOKEN}
+      BUG_SERVER_HMAC_SECRET: ${BUG_SERVER_HMAC_SECRET}
+      BUG_SERVER_ENABLED: ${BUG_SERVER_ENABLED:-1}
+    volumes:
+      - ../../src/indexer:/app
+      - ../../src/shared:/shared:ro
+      - indexer_modules:/app/node_modules
+    command: ["sh", "-c", "npm install --omit=dev 2>/dev/null && node index.js"]
+    deploy:
+      resources:
+        limits:
+          memory: 192M
+    networks:
+      - agenium
+
+  normalizer:
+    image: node:22-alpine
+    container_name: agenium-normalizer
+    restart: unless-stopped
+    working_dir: /app
+    depends_on:
+      nats:
+        condition: service_healthy
+      postgres:
+        condition: service_healthy
+    environment:
+      NODE_ENV: production
+      NATS_URL: nats://nats:4222
+      POSTGRES_HOST: postgres
+      POSTGRES_PORT: 5432
+      POSTGRES_USER: ${POSTGRES_USER:-agenium}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB:-agenium_search}
+      BUG_SERVER_URL: ${BUG_SERVER_URL:-http://130.185.123.153:3100}
+      BUG_SERVER_TOKEN: ${BUG_SERVER_TOKEN}
+      BUG_SERVER_HMAC_SECRET: ${BUG_SERVER_HMAC_SECRET}
+      BUG_SERVER_ENABLED: ${BUG_SERVER_ENABLED:-1}
+    volumes:
+      - ../../src/normalizer:/app
+      - ../../src/shared:/shared:ro
+      - normalizer_modules:/app/node_modules
+    command: ["sh", "-c", "npm install --omit=dev 2>/dev/null && node index.js"]
+    deploy:
+      resources:
+        limits:
+          memory: 128M
+    networks:
+      - agenium
+
+  dns-crawler:
+    image: node:22-alpine
+    container_name: agenium-dns-crawler
+    restart: unless-stopped
+    working_dir: /app
+    depends_on:
+      nats:
+        condition: service_healthy
+    environment:
+      NODE_ENV: production
+      NATS_URL: nats://nats:4222
+      DNS_SYSTEM_URL: https://185.204.169.26:8443
+      DNS_SYSTEM_CERT: ${DNS_SYSTEM_CERT}
+      DNS_SYSTEM_KEY: ${DNS_SYSTEM_KEY}
+      BUG_SERVER_URL: ${BUG_SERVER_URL:-http://130.185.123.153:3100}
+      BUG_SERVER_TOKEN: ${BUG_SERVER_TOKEN}
+      BUG_SERVER_HMAC_SECRET: ${BUG_SERVER_HMAC_SECRET}
+      BUG_SERVER_ENABLED: ${BUG_SERVER_ENABLED:-1}
+    volumes:
+      - ../../src/dns-crawler:/app:ro
+      - ../../src/shared:/shared:ro
+      - ./certs:/certs:ro
+    command: ["node", "index.js"]
+    deploy:
+      resources:
+        limits:
+          memory: 128M
+    networks:
+      - agenium
+
+networks:
+  agenium:
+    driver: bridge
+
+volumes:
+  postgres_data:
+  redis_data:
+  nats_data:
+  opensearch_data:
+  search_api_modules:
+  indexer_modules:
+  normalizer_modules:

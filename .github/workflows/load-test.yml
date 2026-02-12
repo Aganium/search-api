@@ -234,7 +234,7 @@ jobs:
           RPS: ${{ github.event.inputs.rps }}
 
       - name: Upload results
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         if: always()
         with:
           name: load-test-results
@@ -323,7 +323,7 @@ jobs:
           RPS: ${{ github.event.inputs.rps || '100' }}
 
       - name: Upload soak results
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         if: always()
         with:
           name: soak-test-results

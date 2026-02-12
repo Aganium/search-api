@@ -1,7 +1,7 @@
 # Agenium Search - Service Dockerfile
 # Used for dns-crawler, normalizer, indexer, search-api
 
-FROM node:20-alpine
+FROM node:25-alpine
 
 # Install wget for healthcheck
 RUN apk add --no-cache wget
